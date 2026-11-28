@@ -252,17 +252,26 @@ class Terminal(unittest.TestCase):
         svg = tiles.terminal("frappe", CFG)
         root = parse(svg)
         groups = {g.getAttribute("class"): g for g in root.getElementsByTagName("g") if g.getAttribute("class")}
-        cw = 12 * 0.6
+        cw = float(re.search(r"translateX\(([\d.]+)px\)", svg).group(1)) / len(self.WORDS[0])
+        self.assertTrue(6 <= cw <= 7.2)
         # what a viewer without animation sees: word 1 complete, the rest of the line right after it
         self.assertFalse(groups["w w0"].hasAttribute("opacity"))
         for i in range(1, len(self.WORDS)):
             self.assertEqual(groups[f"w w{i}"].getAttribute("opacity"), "0")
-        self.assertEqual(groups["e"].getAttribute("transform"), f"translate({core.n(len(self.WORDS[0]) * cw)} 0)")
+        self.assertRegex(groups["e"].getAttribute("transform"), r"^translate\([\d.]+ 0\)$")
+        self.assertAlmostEqual(float(groups["e"].getAttribute("transform")[10:].split()[0]), len(self.WORDS[0]) * cw, places=1)
         # ... and the animation starts from exactly that picture
         self.assertIn("@keyframes w0{0%{opacity:1}", svg)
         self.assertIn("@keyframes w1{0%{opacity:0}", svg)
-        self.assertIn(f"@keyframes e{{0%{{transform:translateX({core.n(len(self.WORDS[0]) * cw)}px)}}", svg)
+        self.assertIn("@keyframes e{0%{transform:translateX(", svg)
         self.assertNotIn("<animate", svg)               # stepped CSS only: SMIL repaints on every frame
+
+    def test_long_lines_shrink_the_type_instead_of_overflowing(self):
+        cfg = json.loads(json.dumps(CFG))
+        cfg["terminal"]["intro"][1][1] = "x" * 80
+        svg = tiles.terminal("frappe", cfg)
+        cw = float(re.search(r"translateX\(([\d.]+)px\)", svg).group(1)) / len(self.WORDS[0])
+        self.assertLessEqual(80 * cw, tiles.TILE_W - 2 * tiles.MX - 36 + 0.5)
 
     def test_keyframes_run_forward_and_close_the_loop(self):
         svg = tiles.terminal("latte", CFG)

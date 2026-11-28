@@ -271,9 +271,15 @@ def terminal(theme, cfg):
         doc.add(f'<circle cx="{x0 + 22 + i * 19}" cy="{n(y0 + bar / 2)}" r="5.5" fill="{p[tone]}"/>')
     doc.text(x0 + w / 2, y0 + bar / 2 + 4, t["title"], "mono-400", 11.5, p["overlay2"] if doc.dark else p["overlay1"], anchor="middle")
 
-    font, size = "mono-400", 12
+    # the longest line decides the type size: it has to fit with 18px to spare on each side
+    words = t["words"]
+    cols = max([len(out) for _, out, _ in t["intro"]]
+               + [len(t["prefix"]) + max(len(word) for word in words) + 2 + len(t["suffix"])]
+               + [len(t["user"]) + len(t["host"]) + 5 + len(cmd) for cmd in [c for c, _, _ in t["intro"]] + [t["status_cmd"]]])
+    font = "mono-400"
+    size = min(12.0, round((w - 36) / (cols * 0.6), 2))
     cw = size * 0.6
-    px = x0 + (w - 50 * cw) / 2                 # 50 columns, centred
+    px = x0 + (w - cols * cw) / 2 if size < 12 else x0 + 20
     prompt = [(t["user"], p["green"]), ("@", p["subtext0"]), (t["host"], p["blue"]),
               (":", p["subtext0"]), ("~", p["peach"]), ("$", p["subtext0"])]
     y = y0 + bar + 42
@@ -283,7 +289,6 @@ def terminal(theme, cfg):
         y += step
         doc.text(px, y, out, font, size, p[tone])
         y += step + gap
-    words = t["words"]
     doc.runs(px, y, prompt + [(" " + t["status_cmd"], p["text"])], size, font)
     y += step
 
