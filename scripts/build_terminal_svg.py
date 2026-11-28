@@ -1,33 +1,30 @@
 #!/usr/bin/env python3
 """Generate the Catppuccin terminal SVGs for the profile README.
 
-Writes assets/terminal-frappe.svg (dark) and assets/terminal-latte.svg (light);
-README.md references both via <picture> so the terminal matches each viewer's
-GitHub theme.
+v2 — humanized motion (architecture unchanged from v1):
+  * per-keystroke intervals jittered ±22 ms, 9% chance of a 100-220 ms
+    mid-word hesitation — constant intervals are the #1 machine tell
+  * backspacing starts deliberate (58 ms) and accelerates to 30 ms,
+    like a hand gaining confidence on the delete key
+  * first word starts after a 0.9 s beat so recordings (and readers)
+    catch the static intro before motion begins
+  * seeded RNG -> reproducible renders
 
-The terminal is STATIC except the status line, which mimics the portfolio site's
-rotating text: in "Just another <word> FOSS developer", the <word> types out
-char-by-char, holds, erases, and the next word types — with a blinking cursor
-riding the word's right edge and "FOSS developer" reflowing after it. All motion
-is pure SMIL (a per-word clip "reveal" for type/erase + x-position animations for
-the cursor and suffix), so it plays in GitHub's proxied <img> embeds. Falls back
-to the first word fully typed if a renderer ignores SMIL.
-
-Re-run after editing the lines/palette/words:
-    python3 scripts/build_terminal_svg.py
+Run: python3 scripts/build_terminal_svg.py
 """
 import html
 import os
+import random
 import xml.dom.minidom as minidom
 
 PALETTES = {
-    "frappe": {  # Catppuccin Frappé (dark)
+    "frappe": {
         "base": "#303446", "crust": "#232634", "surface": "#414559",
         "text": "#c6d0f5", "subtext": "#a5adce", "overlay": "#949cbb",
         "red": "#e78284", "green": "#a6d189", "yellow": "#e5c890",
         "blue": "#8caaee", "mauve": "#ca9ee6", "peach": "#ef9f76",
     },
-    "latte": {  # Catppuccin Latte (light)
+    "latte": {
         "base": "#eff1f5", "crust": "#dce0e8", "surface": "#ccd0da",
         "text": "#4c4f69", "subtext": "#6c6f85", "overlay": "#8c8fa1",
         "red": "#d20f39", "green": "#40a02b", "yellow": "#df8e1d",
@@ -35,7 +32,6 @@ PALETTES = {
     },
 }
 
-# The word that types/erases — same self-deprecating set as the portfolio site.
 ROTATING_WORDS = [
     "unpaid", "unknown", "overworked", "broke",
     "caffeinated", "sleep-deprived", "passionate", "dedicated",
@@ -43,20 +39,25 @@ ROTATING_WORDS = [
 STATUS_PREFIX = "Just another "
 STATUS_SUFFIX = "FOSS developer"
 
-# Typewriter timing (seconds)
-CHAR_TYPE = 0.085   # per-char typing
-CHAR_ERASE = 0.045  # per-char erasing (faster, like a real backspace)
-HOLD = 1.5          # pause on the fully-typed word
-GAP = 0.45          # blank pause before the next word types
+# --- humanized timing (seconds) ---
+rng = random.Random(0xC0FFEE)
+INITIAL_DELAY = 0.9
+CHAR_TYPE = 0.082
+TYPE_JITTER = 0.022
+HESITATE_P = 0.09
+HESITATE_LO, HESITATE_HI = 0.10, 0.22
+CHAR_ERASE0 = 0.058
+CHAR_ERASE_MIN = 0.030
+ERASE_DECAY = 0.94
+HOLD = 1.6
+GAP = 0.5
 
 
 def prompt():
-    """Shell-prompt segments rendered before each command."""
     return [("h0tp", "green"), ("@", "subtext"), ("portfolio", "blue"),
             (":", "subtext"), ("~", "peach"), ("$", "subtext")]
 
 
-# Intro lines, all shown statically. The status line is rendered separately.
 INTRO_LINES = [
     prompt() + [(" whoami", "text")],
     [("FOSS developer and AI enthusiast", "mauve")],
@@ -71,24 +72,44 @@ PAD_X = 28
 BODY_TOP = 86
 LINE_H = 33
 FONT_SIZE = 17
-CW = FONT_SIZE * 0.6  # monospace character advance (approx)
-CUR_GAP = CW * 1.2    # space between the word's edge and "FOSS developer"
+CW = FONT_SIZE * 0.6
+CUR_GAP = CW * 1.2
 FONT = "'Fira Code', 'JetBrains Mono', 'Cascadia Code', 'Courier New', monospace"
 
 
+def _type_times(n):
+    """Cumulative per-char typing times with jitter + hesitations."""
+    ts = [0.0]
+    for _ in range(n):
+        d = CHAR_TYPE + rng.uniform(-TYPE_JITTER, TYPE_JITTER)
+        if rng.random() < HESITATE_P:
+            d += rng.uniform(HESITATE_LO, HESITATE_HI)
+        ts.append(ts[-1] + max(0.018, d))
+    return ts
+
+
+def _erase_times(n):
+    """Backspace accelerates: 58 ms -> 30 ms per char."""
+    ts = [0.0]
+    d = CHAR_ERASE0
+    for _ in range(n):
+        ts.append(ts[-1] + d)
+        d = max(CHAR_ERASE_MIN, d * ERASE_DECAY)
+    return ts
+
+
 def schedule():
-    """Per-word (start, type_dur, erase_dur, width_px); plus the total CYCLE."""
-    rows, t = [], 0.0
+    """Per-word (start, type_times, erase_times, width_px) + total CYCLE."""
+    rows, t = [], INITIAL_DELAY
     for word in ROTATING_WORDS:
         n = len(word)
-        type_dur, erase_dur, width = n * CHAR_TYPE, n * CHAR_ERASE, n * CW
-        rows.append((t, type_dur, erase_dur, width))
-        t += type_dur + HOLD + erase_dur + GAP
+        tt, et = _type_times(n), _erase_times(n)
+        rows.append((t, tt, et, n * CW))
+        t += tt[-1] + HOLD + et[-1] + GAP
     return rows, t
 
 
 def _anim(attr, pts, cycle, mode="linear"):
-    """A looping <animate> from (time, value) points (dedups equal times)."""
     dd = []
     for tt, vv in pts:
         if dd and abs(dd[-1][0] - tt) < 1e-9:
@@ -102,11 +123,11 @@ def _anim(attr, pts, cycle, mode="linear"):
             f'values="{vs}"/>')
 
 
-def word_steps(s, n):
-    """Discrete per-character (time, revealed-width) points: type out, then erase."""
-    pts = [(s + k * CHAR_TYPE, k * CW) for k in range(n + 1)]          # type 0..n
-    te = s + n * CHAR_TYPE + HOLD
-    pts += [(te + m * CHAR_ERASE, (n - m) * CW) for m in range(n + 1)]  # erase n..0
+def word_pts(start, tt, et, n):
+    """Discrete per-char (time, revealed-width): type out, hold, erase back."""
+    pts = [(start + t, k * CW) for k, t in enumerate(tt)]
+    te = start + tt[-1] + HOLD
+    pts += [(te + t, (n - m) * CW) for m, t in enumerate(et)]
     return pts
 
 
@@ -115,7 +136,7 @@ def build(theme):
     rows, cycle = schedule()
     status_y = BODY_TOP + STATUS_ROW * LINE_H
     word_x = PAD_X + len(STATUS_PREFIX) * CW
-    w0 = rows[0][3]  # first word width, for the static fallback
+    w0 = rows[0][3]
 
     out = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" '
@@ -126,8 +147,8 @@ def build(theme):
     out.append('<defs><filter id="sh" x="-8%" y="-8%" width="116%" height="124%">'
                '<feDropShadow dx="0" dy="6" stdDeviation="10" '
                'flood-color="#000000" flood-opacity="0.22"/></filter>')
-    for i, (s, td, ed, wpx) in enumerate(rows):
-        steps = word_steps(s, len(ROTATING_WORDS[i]))
+    for i, (s, tt, et, wpx) in enumerate(rows):
+        steps = word_pts(s, tt, et, len(ROTATING_WORDS[i]))
         pts = ([(0.0, 0)] if s > 0 else []) + steps + [(cycle, 0)]
         authored = round(wpx) if i == 0 else 0
         out.append(
@@ -157,17 +178,17 @@ def build(theme):
             out.append(f'<tspan fill="{p[key]}">{html.escape(text)}</tspan>')
         out.append('</text>')
 
-    # master edge timeline: x of the word's right edge, stepping per character
+    # master edge timeline (drives cursor + suffix reflow)
     edge = []
-    for i, (s, td, ed, wpx) in enumerate(rows):
-        edge += word_steps(s, len(ROTATING_WORDS[i]))
+    for i, (s, tt, et, wpx) in enumerate(rows):
+        edge += word_pts(s, tt, et, len(ROTATING_WORDS[i]))
     if edge[0][0] > 1e-9:
         edge = [(0.0, 0)] + edge
     edge.append((cycle, 0))
     cur_pts = [(t, word_x + w + 1) for t, w in edge]
     suf_pts = [(t, word_x + w + CUR_GAP) for t, w in edge]
 
-    # ---- status line: static prefix, each word (clipped), reflowing suffix, cursor
+    # ---- status line: prefix, clipped words, reflowing suffix, cursor
     out.append(f'<text x="{PAD_X}" y="{status_y}" font-size="{FONT_SIZE}" '
                f'textLength="{len(STATUS_PREFIX) * CW:.1f}" lengthAdjust="spacingAndGlyphs" '
                f'xml:space="preserve"><tspan fill="{p["text"]}">'
