@@ -206,6 +206,30 @@ class Images(unittest.TestCase):
                 self.assertIn("prefers-reduced-motion", svg, name)
 
 
+class Veils(unittest.TestCase):
+    def test_wave_spans_the_whole_range(self):
+        for x0, x1 in ((-70, 466), (-111, 507), (0, 396), (-5.5, 401.25)):
+            d, _ = tiles._wave(x0, x1, 0, 0.1, [(10, 300, 0)])
+            xs = [float(v) for v in re.findall(r"(-?[\d.]+) -?[\d.]+(?=C|$)", d)]
+            self.assertEqual(xs[0], x0)
+            self.assertGreaterEqual(xs[-1], x1)
+
+    def test_no_veil_can_drift_an_edge_into_view(self):
+        svg = tiles.hero("frappe", CFG)
+        root = parse(svg)
+        card_w = tiles.TILE_W - 2 * tiles.MX
+        drifts = {int(i): float(px) for i, px in re.findall(r"@keyframes v(\d)\{to\{transform:translateX\((-?[\d.]+)px\)", svg)}
+        self.assertEqual(len(drifts), len(tiles.VEILS))
+        widest = max(sw for sw, _ in tiles.GLOW) / 2
+        waves = [p for p in root.getElementsByTagName("path") if p.getAttribute("id").startswith("w")]
+        self.assertEqual(len(waves), len(tiles.VEILS))
+        for i, wave in enumerate(waves):
+            xs = [float(v) for v in re.findall(r"(-?[\d.]+) -?[\d.]+(?=C|$)", wave.getAttribute("d"))]
+            for shift in (0.0, drifts[i]):              # both ends of the travel
+                self.assertLess(min(xs) + shift, -widest, f"veil {i}: left end shows")
+                self.assertGreater(max(xs) + shift, card_w + widest, f"veil {i}: right end shows")
+
+
 class Terminal(unittest.TestCase):
     WORDS = CFG["terminal"]["words"]
 

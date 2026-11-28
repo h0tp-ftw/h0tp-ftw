@@ -41,8 +41,10 @@ def _wave(x0, x1, y0, slope, comps, step=30):
     """Sample y0 + slope*x + sum(A*sin(2pi*x/L + phase)); return a smooth cubic path."""
     pts = []
     x = x0
-    while x <= x1 + 0.01:
+    while True:                                   # always reaches (or passes) x1
         pts.append((x, y0 + slope * x + sum(a * math.sin(2 * math.pi * x / wl + ph) for a, wl, ph in comps)))
+        if x >= x1:
+            break
         x += step
     d = f"M{n(pts[0][0])} {n(pts[0][1])}"
     for i in range(len(pts) - 1):                 # Catmull-Rom -> cubic Bezier
@@ -75,6 +77,11 @@ GLOW = tuple((round(54 * 0.72 ** i, 1), 0.12 + 0.02 * i) for i in range(9))
 VEIL_FPS = 4
 
 
+def veil_overhang():
+    """How far each veil extends past the card on both sides."""
+    return max(abs(v[7]) for v in VEILS) + GLOW[0][0] / 2 + 20
+
+
 def silk(doc, x, y, w, h, clip_id, animate=True):
     """The site's 'silk veils' backdrop rebuilt from five gradient-filled waves that
     drift sideways very slowly, in steps (see VEIL_FPS)."""
@@ -89,7 +96,9 @@ def silk(doc, x, y, w, h, clip_id, animate=True):
                + "".join(f'<stop offset="{n(o)}" stop-color="{c}"/>' for o, c in stops)
                + "</linearGradient>")
     doc.add(f'<g clip-path="url(#{clip_id})"><rect x="{n(x)}" y="{n(y)}" width="{n(w)}" height="{n(h)}" fill="url(#{gid})"/>')
-    pad = 70
+    # every veil is wider than the card by more than it ever travels (plus half the widest
+    # glow stroke), so neither end can drift into view
+    pad = veil_overhang()
     css = []
     li = 0 if doc.dark else 1
     for i, (tone, body_a, crest_a, fy, slope, comps, span, drift, secs) in enumerate(VEILS):
