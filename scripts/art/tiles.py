@@ -503,5 +503,5 @@ def footer(theme, cfg):
     base = 50
     x = doc.runs(x, base, runs, size)
     sprites.sleeping_cat(doc, x + 18, base + 4 - sprites.CAT_H * unit, unit,
-                         white="#ffffff" if doc.dark else "#ffffff", ink="#11111b" if doc.dark else p["text"])
+                         white="#ffffff", ink=p["surface1"] if doc.dark else p["text"])
     return doc.render()

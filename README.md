@@ -28,7 +28,7 @@
 
 <a href="https://github.com/h0tp-ftw"><picture><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/h0tp-ftw/h0tp-ftw/output/snake-latte.svg"><img alt="My contribution graph, being eaten by a snake" src="https://raw.githubusercontent.com/h0tp-ftw/h0tp-ftw/output/snake-frappe.svg" width="816"></picture></a>
 
-<a href="https://h0tp-ftw.github.io"><picture><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/h0tp-ftw/h0tp-ftw/main/assets/footer-latte.svg?v=ca689e89"><img alt="h0tp@portfolio:~$ exit" src="https://raw.githubusercontent.com/h0tp-ftw/h0tp-ftw/main/assets/footer-frappe.svg?v=1af01001" width="408"></picture></a>
+<a href="https://h0tp-ftw.github.io"><picture><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/h0tp-ftw/h0tp-ftw/main/assets/footer-latte.svg?v=ca689e89"><img alt="h0tp@portfolio:~$ exit" src="https://raw.githubusercontent.com/h0tp-ftw/h0tp-ftw/main/assets/footer-frappe.svg?v=7937ce29" width="408"></picture></a>
 
 <sub>psst — there's a cat that chases your cursor on the <a href="https://h0tp-ftw.github.io">main site</a> 🐱</sub>
 
