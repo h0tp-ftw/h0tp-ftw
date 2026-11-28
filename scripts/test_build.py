@@ -29,6 +29,24 @@ def parse(svg):
     return minidom.parseString(svg.encode("utf-8")).documentElement
 
 
+def drawn(fn):
+    """Run fn() and return (its result, every document it rendered, in order)."""
+    seen, original = [], core.Doc.render
+
+    def render(self):
+        seen.append(self)
+        return original(self)
+    core.Doc.render = render
+    try:
+        return fn(), seen
+    finally:
+        core.Doc.render = original
+
+
+def longest_right_edge(doc):
+    return max(t["x"] + t["width"] for t in doc.texts)
+
+
 # ------------------------------------------------------------------ core
 
 class NumberFormatting(unittest.TestCase):
@@ -157,7 +175,8 @@ class Images(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.static = bp.static_assets(CFG)
-        cls.cards = bp.card_assets(CFG, NUMBERS)
+        cls.cards, failed = bp.card_assets(CFG, NUMBERS)
+        assert not failed, failed
         cls.all = dict(cls.static, **cls.cards)
 
     def test_every_image_is_wellformed_and_self_contained(self):
@@ -187,7 +206,7 @@ class Images(unittest.TestCase):
 
     def test_build_is_deterministic(self):
         self.assertEqual(self.static, bp.static_assets(CFG))
-        self.assertEqual(self.cards, bp.card_assets(CFG, NUMBERS))
+        self.assertEqual(self.cards, bp.card_assets(CFG, NUMBERS)[0])
 
     def test_tiles_fit_the_readme_column(self):
         for name, svg in self.all.items():
@@ -204,6 +223,68 @@ class Images(unittest.TestCase):
         for name, svg in self.all.items():
             if "animation:" in svg:
                 self.assertIn("prefers-reduced-motion", svg, name)
+
+
+class Legibility(unittest.TestCase):
+    """Measured, not eyeballed: where every run of text sits, how large it is, how well it reads."""
+
+    @classmethod
+    def setUpClass(cls):
+        static, docs = drawn(lambda: bp.static_assets(CFG))
+        cls.docs = list(zip(static, docs))
+        (card_files, _), docs = drawn(lambda: bp.card_assets(CFG, NUMBERS))
+        cls.docs += list(zip(card_files, docs))
+        assert all(name.endswith(f"-{doc.theme}.svg") for name, doc in cls.docs)
+
+    def test_text_stays_inside_its_tile(self):
+        for name, doc in self.docs:
+            margin = tiles.PILL_MX if name.startswith("pill-") else 0 if name.startswith(("label-", "footer-")) else tiles.MX
+            for t in doc.texts:
+                self.assertGreaterEqual(t["x"], margin + 8, f"{name}: {t['text']!r}")
+                self.assertLessEqual(t["x"] + t["width"], doc.w - margin - 8, f"{name}: {t['text']!r}")
+
+    def test_nothing_is_set_smaller_than_12px(self):
+        # a phone shows a 408px tile at ~80%: 12px is the floor for ~9.5px there
+        for name, doc in self.docs:
+            for t in doc.texts:
+                self.assertGreaterEqual(t["size"], 12 - 1e-6, f"{name}: {t['text']!r} at {t['size']}px")
+
+    def backdrop(self, name, doc, t):
+        p = doc.p
+        if name.startswith(("label-", "footer-")):
+            return "#0d1117" if doc.dark else "#ffffff"              # no card: GitHub's own page
+        if t["fill"] in (p["crust"], p["base"]) or "pill-portfolio" in name:
+            return p["text"]                                          # a filled button
+        if name.startswith("terminal-") and t["y"] < tiles.MY + 38:
+            return p["crust"] if doc.dark else p["mantle"]            # title bar
+        if name.startswith(("terminal-", "hero-", "pill-")):
+            return p["base"]
+        return tiles.card_fill(doc)
+
+    def test_small_text_reads_on_its_background(self):
+        checked = 0
+        for name, doc in self.docs:
+            if name.startswith("hero-") and doc.dark:
+                continue                                              # light text over the veils: judged by eye
+            for t in doc.texts:
+                if t["decor"] or t["size"] >= 24:
+                    continue
+                ratio = core.contrast(t["fill"], self.backdrop(name, doc, t))
+                self.assertGreaterEqual(ratio, 4.5, f"{name}: {t['text']!r} {t['fill']} is {ratio:.2f}:1")
+                checked += 1
+        self.assertGreater(checked, 150)
+
+    def test_latte_colours_are_darkened_not_swapped(self):
+        doc = core.Doc(10, 10, "latte")
+        for tone in ("yellow", "green", "peach", "teal", "blue"):
+            deep = doc.ink(tone)
+            self.assertGreaterEqual(core.contrast(deep, doc.p["base"]), 4.5)
+            r, g, b = core.hex_rgb(doc.p[tone])
+            r2, g2, b2 = core.hex_rgb(deep)
+            self.assertEqual(sorted((r, g, b)).index(max(r, g, b)), sorted((r2, g2, b2)).index(max(r2, g2, b2)))
+            self.assertEqual((r, g, b).index(max(r, g, b)), (r2, g2, b2).index(max(r2, g2, b2)), tone)   # same dominant channel
+        self.assertEqual(core.Doc(10, 10, "frappe").ink("yellow"), core.PALETTES["frappe"]["yellow"])
+        self.assertAlmostEqual(core.contrast("#000000", "#ffffff"), 21.0, places=1)
 
 
 class Veils(unittest.TestCase):
@@ -290,12 +371,23 @@ class Terminal(unittest.TestCase):
         self.assertIn("@keyframes e{0%{transform:translateX(", svg)
         self.assertNotIn("<animate", svg)               # stepped CSS only: SMIL repaints on every frame
 
-    def test_long_lines_shrink_the_type_instead_of_overflowing(self):
-        cfg = json.loads(json.dumps(CFG))
-        cfg["terminal"]["intro"][1][1] = "x" * 80
-        svg = tiles.terminal("frappe", cfg)
-        cw = float(re.search(r"translateX\(([\d.]+)px\)", svg).group(1)) / len(self.WORDS[0])
-        self.assertLessEqual(80 * cw, tiles.TILE_W - 2 * tiles.MX - 36 + 0.5)
+    def test_his_lines_are_set_at_12px(self):
+        tiles.terminal("frappe", CFG)
+        body = [t for t in core.Doc.last.texts if t["font"].startswith("mono")]
+        self.assertEqual({t["size"] for t in body}, {12.0})
+
+    def test_long_lines_shrink_the_type_then_get_cut(self):
+        card_right = tiles.TILE_W - tiles.MX
+        for length, smallest in ((56, 10.5), (80, 10.0), (400, 10.0)):
+            cfg = json.loads(json.dumps(CFG))
+            cfg["terminal"]["intro"][1][1] = "x" * length
+            if length > 100:
+                cfg["terminal"]["intro"][0][0] = "y" * length    # an endless command line, too
+            tiles.terminal("frappe", cfg)
+            doc = core.Doc.last
+            self.assertGreaterEqual(min(t["size"] for t in doc.texts), smallest)
+            self.assertLessEqual(longest_right_edge(doc), card_right - 13.9, length)
+        self.assertTrue(any(t["text"].endswith("\u2026") for t in doc.texts))
 
     def test_keyframes_run_forward_and_close_the_loop(self):
         svg = tiles.terminal("latte", CFG)
@@ -342,10 +434,58 @@ class Cards(unittest.TestCase):
         parse(cards.project("frappe", dict(self.PROJ, language=None), {}))
 
     def test_long_names_and_descriptions_fit(self):
-        proj = dict(self.PROJ, repo="me/" + "very-long-repository-name-" * 4, description="lorem ipsum " * 60)
-        for theme in core.THEMES:
-            parse(cards.project(theme, proj, {"stars": 9}))
-            parse(cards.flagship_identity(theme, proj))
+        card_right = tiles.TILE_W - tiles.MX
+        names = ["awesome-reinforcement-learning-playground", "very-long-repository-name-" * 4, "W" * 60, "a b c " * 30]
+        texts = ["lorem ipsum " * 60, "Supercalifragilisticexpialidocious" * 6, "x" * 300 + " \x60" + "y" * 300 + "\x60 tail"]
+        for name in names:
+            for text in texts:
+                proj = dict(self.PROJ, repo="me/" + name.replace(" ", "-"), title=name, description=text, language="L" * 80)
+                for theme in core.THEMES:
+                    parse(cards.project(theme, proj, {"stars": 123456, "forks": 98765}))
+                    doc = core.Doc.last
+                    self.assertLessEqual(longest_right_edge(doc), card_right - 21.5, (name[:20], text[:20]))
+                    title = doc.texts[0]
+                    self.assertLessEqual(title["x"] + title["width"], card_right - 22 - 28 - 13, "the name stays clear of the arrow")
+                    self.assertTrue(title["text"].endswith("\u2026"))
+                    self.assertGreaterEqual(title["size"], 15)
+                    parse(cards.flagship_identity(theme, proj))
+                    doc = core.Doc.last
+                    self.assertLessEqual(longest_right_edge(doc), card_right - 31.5, (name[:20], text[:20]))
+                    self.assertGreaterEqual(min(t["size"] for t in doc.texts), 12)
+                    parse(cards.flagship_numbers(theme, proj, {"stars": 12345678, "forks": 7654321}))
+                    self.assertLessEqual(longest_right_edge(core.Doc.last), card_right - 31.5)
+
+    def test_a_name_that_fits_is_left_alone(self):
+        cards.project("frappe", dict(self.PROJ, repo="me/acoustic-engine"), {})
+        self.assertEqual(core.Doc.last.texts[0]["text"], "acoustic-engine")
+        self.assertEqual(core.Doc.last.texts[0]["size"], 20)
+        cards.flagship_identity("frappe", dict(self.PROJ, title="Ankimon"))
+        self.assertIn(("Ankimon", 72), [(t["text"], t["size"]) for t in core.Doc.last.texts])
+
+    def test_no_description_is_not_the_word_none(self):
+        for missing in (None, "", "   "):
+            proj = dict(self.PROJ, description=missing)
+            for draw in (lambda: cards.project("frappe", proj, {}), lambda: cards.flagship_identity("latte", proj)):
+                svg = draw()
+                self.assertIn("<title>thing</title>", svg)
+                self.assertNotIn("None", " ".join(t["text"] for t in core.Doc.last.texts))
+        cfg_text = json.dumps(dict(json.loads(json.dumps(CFG)), projects=[{"repo": "me/x", "description": None}]))
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        with open(os.path.join(tmp, "profile.json"), "w", encoding="utf-8") as f:
+            f.write(cfg_text)
+        self.assertEqual(bp.load_config(os.path.join(tmp, "profile.json"))["projects"][0]["description"], "")
+
+    def test_unknown_numbers_are_never_shown_as_zero(self):
+        unknown = {"stars": 0, "forks": 0, "language": None, "source": "none"}
+        svg = cards.flagship_numbers("frappe", dict(self.PROJ, title="Thing"), unknown)
+        shown = [t["text"] for t in core.Doc.last.texts]
+        self.assertNotIn("0", shown)
+        self.assertEqual(shown.count("\u2013"), 2)
+        self.assertIn("<title>Thing \u2014 open on GitHub</title>", svg)
+        self.assertNotIn(tiles.ICON_STAR, cards.project("frappe", self.PROJ, unknown))
+        cards.flagship_numbers("frappe", dict(self.PROJ, title="Thing"), {"stars": 0, "forks": 0, "source": "live"})
+        self.assertEqual([t["text"] for t in core.Doc.last.texts].count("0"), 2)     # a real zero is a number
 
     def test_site_critters(self):
         # the same herd the site draws for "ankimon" (first critter, checked against assets/showcase.js)
@@ -362,6 +502,10 @@ class Cards(unittest.TestCase):
 class Snake(unittest.TestCase):
     RAW = ('<svg viewBox="-16 -32 880 192" width="880" height="192" xmlns="http://www.w3.org/2000/svg">'
            '<style>:root{--c0:#eee}.c{fill:var(--c0)}</style><rect class="c" x="2" y="2" width="12" height="12"/></svg>')
+
+    def test_card_carries_no_words(self):
+        cards.snake_card("frappe", self.RAW)
+        self.assertEqual(core.Doc.last.texts, [])        # 816px wide: any text would be ~5px on a phone
 
     def test_card_keeps_the_snake_intact(self):
         for theme in core.THEMES:
@@ -412,7 +556,8 @@ class Snake(unittest.TestCase):
         self._write(snk, "plain-dark.svg", "")
         out, notes = bp.snake_assets(snk, prev, log=lambda *_: None)
         self.assertEqual(out, {})
-        self.assertTrue(all("no new snake" in note for note in notes))
+        self.assertEqual(sum("empty or malformed" in note for note in notes), 2)     # said, so the run can warn
+        self.assertEqual(sum("no new snake" in note for note in notes), 2)
 
     def test_first_run_dresses_up_the_published_snake(self):
         snk, prev = self._dirs()
@@ -487,6 +632,12 @@ class Fetching(unittest.TestCase):
         opener = Opener(b"<html>oops</html>", GOOD)
         self.assertEqual(self.get(opener)["forks"], 29)
 
+    def test_retries_a_reply_cut_off_half_way(self):
+        import http.client
+        opener = Opener(http.client.IncompleteRead(b"{\"starg"), http.client.RemoteDisconnected("gone"), GOOD)
+        self.assertEqual(self.get(opener)["stars"], 83)
+        self.assertEqual(opener.calls, 3)
+
     def test_gives_up_after_the_last_attempt(self):
         opener = Opener(*[http_error(503)] * 4)
         with self.assertRaises(stats.FetchError):
@@ -541,6 +692,15 @@ class Fallbacks(unittest.TestCase):
                          [(10, "live"), (20, "published"), (30, "committed"), (0, "none")])
         self.assertIn("down", got["me/b"]["note"])
 
+    def test_one_repo_blowing_up_does_not_take_the_others_down(self):
+        def fetch(repo, token):
+            if repo == "me/a":
+                raise RuntimeError("something nobody thought of")
+            return {"stars": 5, "forks": 0, "language": None}
+        got = self.gather(fetch)
+        self.assertEqual([got[r]["source"] for r in self.REPOS], ["none", "live", "live", "live"])
+        self.assertIn("RuntimeError", got["me/a"]["note"])
+
     def test_offline_build_never_calls_the_api(self):
         def fetch(repo, token):
             raise AssertionError("network used")
@@ -576,10 +736,63 @@ class Fallbacks(unittest.TestCase):
     def test_summary_names_the_fallbacks(self):
         def fetch(repo, token):
             raise stats.FetchError("boom")
-        text = bp.summary_markdown(self.gather(fetch), [("card-a-frappe.svg", 2048, True)], ["snake-frappe.svg: new"], True)
-        self.assertIn("could not be read from the GitHub API", text)
+        got = self.gather(fetch)
+        text = bp.summary_markdown(got, [("card-a-frappe.svg", 2048, True)], ["snake-frappe.svg: new"], True, ["me/c"])
+        self.assertIn("4 of 4 repositories could not be read from the GitHub API", text)
+        self.assertIn("2 drawn with the last known numbers (me/b, me/c)", text)
+        self.assertIn("2 with no known numbers at all, so their cards show none (me/a, me/d)", text)
         self.assertIn("| me/b | 20 | 2 | published", text)
+        self.assertIn("| me/d | \u2013 | \u2013 | none", text)
+        self.assertIn("Cards that could not be drawn** (the published ones stay): me/c", text)
         self.assertIn("card-a-frappe.svg (2.0 KB)", text)
+        live = self.gather(lambda repo, token: {"stars": 1, "forks": 0, "language": None})
+        self.assertEqual(bp.numbers_sentence(live, True), "All numbers came live from the GitHub API.")
+
+
+class CardFailures(unittest.TestCase):
+    def setUp(self):
+        self.original = cards.project
+        self.addCleanup(setattr, cards, "project", self.original)
+
+    def test_one_bad_card_leaves_the_others_standing(self):
+        def picky(theme, proj, numbers):
+            if proj["slug"] == "shucky":
+                raise ZeroDivisionError("drawn badly")
+            return self.original(theme, proj, numbers)
+        cards.project = picky
+        messages = []
+        files, failed = bp.card_assets(CFG, NUMBERS, log=messages.append)
+        self.assertEqual(failed, ["h0tp-ftw/shucky"])
+        self.assertIn("ZeroDivisionError", messages[0])
+        self.assertFalse(any("shucky" in name for name in files))
+        self.assertEqual(len(files), 2 * (len(CFG["projects"]) + 1) - 2)
+
+    def test_build_goes_on_and_only_fails_when_every_card_did(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        summary = os.path.join(tmp, "summary.md")
+
+        def run_build():
+            out = io.StringIO()
+            stdout, sys.stdout = sys.stdout, out
+            try:
+                code = bp.main(["--only", "cards", "--dist", os.path.join(tmp, "dist"), "--summary", summary])
+            finally:
+                sys.stdout = stdout
+            return code, out.getvalue()
+        cards.project = lambda theme, proj, numbers: 1 / 0
+        code, log = run_build()
+        self.assertEqual(code, 0)                                   # the flagship still came out
+        self.assertIn("::warning title=Profile cards::could not draw", log)
+        self.assertTrue(os.path.exists(os.path.join(tmp, "dist", "card-ankimon-stats-frappe.svg")))
+        self.assertTrue(os.path.exists(os.path.join(tmp, "dist", "stats.json")))
+        self.assertFalse(os.path.exists(os.path.join(tmp, "dist", "card-shucky-frappe.svg")))
+        flagship = cards.flagship_identity
+        self.addCleanup(setattr, cards, "flagship_identity", flagship)
+        cards.flagship_identity = lambda theme, proj: 1 / 0
+        code, log = run_build()
+        self.assertEqual(code, 1)
+        self.assertIn("::error title=Profile cards::no card could be drawn", log)
 
 
 # ------------------------------------------------------------------ README and config
@@ -597,7 +810,7 @@ class Readme(unittest.TestCase):
         self.assertEqual(bp.sync_readme(self.readme, CFG, self.static), self.readme, "run: python3 scripts/build_profile.py")
 
     def test_every_image_in_the_readme_exists(self):
-        built = set(bp.card_assets(CFG, NUMBERS)) | {"snake-frappe.svg", "snake-latte.svg"}
+        built = set(bp.card_assets(CFG, NUMBERS)[0]) | {"snake-frappe.svg", "snake-latte.svg"}
         user = CFG["user"]
         main = re.findall(rf"raw\.githubusercontent\.com/{user}/{user}/main/assets/([\w.-]+)", self.readme)
         output = re.findall(rf"raw\.githubusercontent\.com/{user}/{user}/output/([\w.-]+)", self.readme)
@@ -626,13 +839,34 @@ class Readme(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(ROOT, "secret.md")))
 
     def test_sync_is_idempotent_and_leaves_other_text_alone(self):
-        text = "intro\n<!-- projects:start -->\nold\n<!-- projects:end -->\nouter https://x/main/assets/hero-frappe.svg?v=old and /main/assets/unknown.svg?v=keep\n"
+        text = ("intro\n<!-- projects:start -->\nold\n<!-- projects:end -->\n"
+                "<!-- pills:start (x) -->\n<!-- pills:end -->\n<!-- drivers:start -->\nold\n<!-- drivers:end -->\n"
+                "outer https://x/main/assets/hero-frappe.svg?v=old and /main/assets/unknown.svg?v=keep\n")
         once = bp.sync_readme(text, CFG, self.static)
         self.assertEqual(bp.sync_readme(once, CFG, self.static), once)
         self.assertTrue(once.startswith("intro\n<!-- projects:start -->\n<a href="))
         self.assertNotIn("\nold\n", once)
         self.assertIn(f"hero-frappe.svg?v={bp.token(self.static['hero-frappe.svg'])}", once)
         self.assertIn("unknown.svg?v=keep", once)
+
+    def test_a_lost_marker_is_an_error_not_a_silent_skip(self):
+        for key in ("pills", "projects", "drivers"):
+            for broken in (self.readme.replace(f"<!-- {key}:end -->", ""),
+                           self.readme.replace(f"<!-- {key}:end -->", f"<!-- {key}:emd -->"),
+                           re.sub(rf"<!-- {key}:start[^>]*-->", "", self.readme)):
+                self.assertNotEqual(broken, self.readme)
+                with self.assertRaises(bp.ReadmeError, msg=key) as caught:
+                    bp.sync_readme(broken, CFG, self.static)
+                self.assertIn(f"{key}:start", str(caught.exception))
+
+    def test_a_section_without_entries_needs_no_markers(self):
+        cfg = dict(CFG, drivers=[])
+        text = re.sub(r"<!-- drivers:start.*?<!-- drivers:end -->\n", "", self.readme, flags=re.S)
+        bp.sync_readme(text, cfg, bp.static_assets(cfg))
+
+    def test_his_words_stay_real_text(self):
+        self.assertIn("<sub>\U0001F40D watch the snake eat my commits</sub>", self.readme)
+        self.assertRegex(self.readme, r'Clawd[^<]*<a href="https://petdex\.dev/pets/clawd-4">@fecet')
 
     def test_config(self):
         self.assertEqual(sum(1 for p in CFG["projects"] if p.get("flagship")), 1)
@@ -712,6 +946,32 @@ class Publishing(unittest.TestCase):
         out = self.publish().stdout
         self.assertEqual(self.published(), {"card.svg": self.SVG, "stats.json": '{"a": 1}', "ok.svg": self.SVG})
         self.assertEqual(out.count("was empty or malformed"), 3)
+
+    def test_kept_files_keep_their_name_mode_and_kind(self):
+        # whatever else lives on the branch: odd names, an executable, a symlink, a folder
+        self.fill({"a.svg": self.SVG, "caf\u00e9 \u2014 na\u00efve.txt": "bonjour\n", "run.sh": "#!/bin/sh\n"})
+        os.makedirs(os.path.join(self.dist, "sub dir"))
+        with open(os.path.join(self.dist, "sub dir", "note.txt"), "w") as f:
+            f.write("nested\n")
+        os.chmod(os.path.join(self.dist, "run.sh"), 0o755)
+        os.symlink("a.svg", os.path.join(self.dist, "link.svg"))
+        self.publish()
+        before = run(["git", "ls-tree", "-r", "output"], self.remote).stdout
+        self.assertIn("100755", before)
+        self.assertIn("120000", before)
+        newer = self.SVG.replace('width="1"', 'width="5"')
+        self.fill({"a.svg": newer})
+        out = self.publish().stdout
+        self.assertEqual(out.count("kept   "), 4)
+        after = run(["git", "ls-tree", "-r", "output"], self.remote).stdout
+        self.assertEqual([line for line in before.splitlines() if "a.svg" not in line.split("\t")[1] or "link" in line],
+                         [line for line in after.splitlines() if "a.svg" not in line.split("\t")[1] or "link" in line])
+        self.assertEqual(run(["git", "show", "output:a.svg"], self.remote).stdout, newer)
+        names = run(["git", "-c", "core.quotePath=false", "ls-tree", "-r", "--name-only", "output"], self.remote).stdout
+        self.assertIn("caf\u00e9 \u2014 na\u00efve.txt", names)
+        self.assertIn("sub dir/note.txt", names)
+        self.fill({"a.svg": newer})
+        self.assertIn("nothing changed", self.publish().stdout)
 
     def test_nothing_changed_means_no_commit(self):
         self.fill({"a.svg": self.SVG})

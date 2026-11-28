@@ -77,6 +77,41 @@ def mix(a, b, t):
     return "#" + "".join(f"{round(x + (y - x) * t):02x}" for x, y in zip(ra, rb))
 
 
+def luminance(colour):
+    """WCAG relative luminance of an sRGB colour."""
+    def channel(v):
+        v /= 255.0
+        return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+    r, g, b = (channel(v) for v in hex_rgb(colour))
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def contrast(a, b):
+    """WCAG contrast ratio between two colours (1..21)."""
+    la, lb = sorted((luminance(a), luminance(b)), reverse=True)
+    return (la + 0.05) / (lb + 0.05)
+
+
+def readable(colour, background, toward, target=4.5):
+    """The colour itself if it already reads on the background; otherwise the
+    colour mixed toward 'toward' just far enough to reach the target contrast."""
+    for step in range(0, 101, 2):
+        candidate = mix(colour, toward, step / 100.0)
+        if contrast(candidate, background) >= target:
+            return candidate
+    return toward
+
+
+def fit(text, font, size, width, ellipsis="\u2026", tracking=0.0):
+    """The text, cut with an ellipsis if it is wider than 'width' px."""
+    text = normalise(text, font)
+    if measure(text, font, size, tracking) <= width:
+        return text
+    while text and measure(text.rstrip() + ellipsis, font, size, tracking) > width:
+        text = text[:-1]
+    return text.rstrip(" -_.,") + ellipsis
+
+
 def compact(value):
     """83 -> '83', 1234 -> '1.2k', 15400 -> '15k', 2_340_000 -> '2.3M'."""
     v = count(value)
@@ -232,8 +267,20 @@ class Doc:
         self.dark = theme != "latte"
         self.title = title
         self.defs, self.body, self.css = [], [], []
+        self.texts = []                 # every run of text drawn: where, how wide, how large, which colour
         self._glyph_ids = {}
         self._uid = 0
+
+    # -- colour
+    def ink(self, tone, background=None, target=4.5):
+        """A palette colour for small text. Frappe's pastels read on their dark
+        surfaces as they are; Latte's are darkened (mixed toward black, which
+        keeps the hue - the same recipe as the site's terminal) until they reach
+        4.5:1 on the given background (default: the card colour)."""
+        colour = self.p.get(tone, tone)
+        if self.dark:
+            return colour
+        return readable(colour, background or self.p["base"], "#000000", target)
 
     # -- plumbing
     def uid(self, prefix="i"):
@@ -269,6 +316,8 @@ class Doc:
             x -= width / 2
         elif anchor == "end":
             x -= width
+        self.texts.append({"text": text, "x": x, "y": y, "width": width, "size": size, "font": font,
+                           "fill": fill or self.p["text"], "decor": "data-decor" in attrs})
         uses = []
         for ch, gx in zip(text, xs):
             if not glyphs[ch][1]:
@@ -292,7 +341,10 @@ class Doc:
         return x
 
     # -- output
+    last = None                         # the document rendered most recently (tests measure it)
+
     def render(self):
+        Doc.last = self
         table = _table()
         glyph_defs = "".join(
             f'<path id="{gid}" d="{table[font]["glyphs"][ch][1]}"/>'

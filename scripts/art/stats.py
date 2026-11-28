@@ -4,11 +4,13 @@ Order of trust for each repository:
     1. the GitHub API, asked now              (source: "live")
     2. the numbers published last time        (source: "published"; stats.json on the output branch)
     3. the numbers committed in data/stats.json (source: "committed")
-    4. nothing known                          (source: "none"; the card simply shows no counts)
+    4. nothing known                          (source: "none"; the cards show no counts, the
+                                              flagship a dash - never a made-up 0)
 
 A failed or odd answer never replaces a good number: requests are retried,
 and a reply only counts when it carries integer star and fork counts.
 """
+import http.client
 import json
 import os
 import time
@@ -61,7 +63,8 @@ def get_json(url, token=None, opener=None, sleep=time.sleep, attempts=ATTEMPTS):
             req = urllib.request.Request(url, headers=headers)
             with opener(req, timeout=TIMEOUT) as resp:
                 return json.loads(resp.read().decode("utf-8"))
-        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as err:
+        except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError, ValueError) as err:
+            # HTTPException covers a reply cut off half-way (IncompleteRead) and other broken replies
             last = err
             wait = _wait_for(err, attempt)
             if wait is None or attempt == attempts:
@@ -114,8 +117,8 @@ def gather(repos, live=False, token=None, published=None, committed=None, fetch=
         if live:
             try:
                 entry = dict(fetch(repo, token), source="live")
-            except FetchError as err:
-                note = str(err)
+            except Exception as err:               # whatever went wrong with one repo stays with that repo
+                note = str(err) if isinstance(err, FetchError) else f"{repo}: {type(err).__name__}: {err}"
                 log(f"  ! {note}")
         if entry is None and repo in published:
             entry = dict(published[repo], source="published")

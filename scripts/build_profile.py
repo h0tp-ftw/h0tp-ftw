@@ -49,7 +49,7 @@ def load_config(path=None):
         if proj["slug"] in seen:
             raise SystemExit(f"profile.json: two projects would share the file name card-{proj['slug']}")
         seen.add(proj["slug"])
-        proj.setdefault("description", "")
+        proj["description"] = proj.get("description") or ""     # null / missing -> empty, never "None"
     return cfg
 
 
@@ -80,19 +80,29 @@ def static_assets(cfg):
     return out
 
 
-def card_assets(cfg, numbers):
-    """{file name: svg} for the project cards (both themes)."""
-    out = {}
+def card_assets(cfg, numbers, log=print):
+    """({file name: svg}, [repos whose card could not be drawn]) - both themes.
+
+    Each project is drawn on its own: if one entry makes the generator fail,
+    the others are still built (and the failed one keeps its published card)."""
+    out, failed = {}, []
     for proj in cfg["projects"]:
         known = numbers.get(proj["repo"], {})
         proj = dict(proj, language=proj.get("language") or known.get("language"))
-        for theme in THEMES:
-            if proj.get("flagship"):            # two tiles: identity + numbers
-                out[f"card-{proj['slug']}-{theme}.svg"] = cards.flagship_identity(theme, proj)
-                out[f"card-{proj['slug']}-stats-{theme}.svg"] = cards.flagship_numbers(theme, proj, known)
-            else:
-                out[f"card-{proj['slug']}-{theme}.svg"] = cards.project(theme, proj, known)
-    return out
+        try:
+            files = {}
+            for theme in THEMES:
+                if proj.get("flagship"):        # two tiles: identity + numbers
+                    files[f"card-{proj['slug']}-{theme}.svg"] = cards.flagship_identity(theme, proj)
+                    files[f"card-{proj['slug']}-stats-{theme}.svg"] = cards.flagship_numbers(theme, proj, known)
+                else:
+                    files[f"card-{proj['slug']}-{theme}.svg"] = cards.project(theme, proj, known)
+        except Exception as err:
+            failed.append(proj["repo"])
+            log(f"  ! card for {proj['repo']}: {type(err).__name__}: {err}")
+            continue
+        out.update(files)
+    return out, failed
 
 
 def is_svg(text):
@@ -119,12 +129,24 @@ def snake_assets(snake_dir, previous, log=print):
     missing or broken is skipped: the previously published file then stays."""
     out, notes = {}, []
     plain = {"latte": ("plain-light.svg", "snake.svg"), "frappe": ("plain-dark.svg", "snake-dark.svg")}
+
+    def load(name):
+        """The file's text if it is a usable SVG, else "" (and a note if it exists but is not)."""
+        if not snake_dir:
+            return ""
+        path = os.path.join(snake_dir, name)
+        text = read_text(path)
+        if is_svg(text):
+            return text
+        if os.path.exists(path):
+            notes.append(f"{name}: the snake action wrote an empty or malformed file - ignored")
+        return ""
     for theme in THEMES:
         raw_name, legacy = plain[theme]
-        raw = read_text(os.path.join(snake_dir, raw_name)) if snake_dir else ""
-        if is_svg(raw):
+        raw = load(raw_name)
+        if raw:
             out[legacy] = raw                       # the plain snake, under its old name
-        themed = read_text(os.path.join(snake_dir, f"themed-{theme}.svg")) if snake_dir else ""
+        themed = load(f"themed-{theme}.svg")
         target = f"snake-{theme}.svg"
         sources = [("Catppuccin colours", themed), ("snk's own palette", raw)]
         if previous and not os.path.exists(os.path.join(previous, target)):
@@ -177,7 +199,7 @@ def projects_block(cfg):
     for proj in cfg["projects"]:
         name = proj.get("title") or proj["repo"].split("/")[-1]
         alt = f"{name} \u2014 {cards.plain(proj['description'])}" + (f" ({proj['language']})" if proj.get("language") else "")
-        href = f"https://github.com/{proj['repo']}"
+        href = core.esc(f"https://github.com/{proj['repo']}")
         link = f'<a href="{href}">' + picture(cfg, f"card-{proj['slug']}", alt, tiles.TILE_W) + "</a>"
         if proj.get("flagship"):                # identity tile + numbers tile, one row
             rows.append(link + f'<a href="{href}">' + picture(
@@ -207,18 +229,34 @@ def drivers_block(cfg, tokens):
     links = []
     for i, pair in enumerate(pairs(cfg["drivers"]), 1):
         alt = " \u00b7 ".join(f"{d['name']} ({d['kind']})" for d in pair)
-        links.append(f'<a href="{cfg["links"]["setup"]}">' + picture(cfg, f"drivers-{i}", alt, tiles.TILE_W, "main", tokens) + "</a>")
+        links.append(f'<a href="{core.esc(cfg["links"]["setup"])}">' + picture(cfg, f"drivers-{i}", alt, tiles.TILE_W, "main", tokens) + "</a>")
     return "".join(links)
 
 
+class ReadmeError(ValueError):
+    """README.md lost one of the marker pairs the generated blocks live between."""
+
+
 def sync_readme(text, cfg, static):
-    """Regenerate the marked blocks and refresh every ?v= token of a main asset."""
+    """Regenerate the marked blocks and refresh every ?v= token of a main asset.
+    Raises ReadmeError when a block has something to show but its markers are gone -
+    otherwise that block would silently stop following profile.json."""
     tokens = {name: token(svg) for name, svg in static.items()}
-    blocks = (("pills", pills_block(cfg, static, tokens)), ("projects", projects_block(cfg)),
-              ("drivers", drivers_block(cfg, tokens)))
-    for key, body in blocks:
+    blocks = (("pills", cfg["pills"], pills_block(cfg, static, tokens)),
+              ("projects", cfg["projects"], projects_block(cfg)),
+              ("drivers", cfg["drivers"], drivers_block(cfg, tokens)))
+    missing = []
+    for key, items, body in blocks:
         pattern = re.compile(rf"(<!-- {key}:start[^>]*-->\n)(?:.*?\n)?(<!-- {key}:end -->)", re.S)
+        if not pattern.search(text):
+            if items:
+                missing.append(key)
+            continue
         text = pattern.sub(lambda m: m.group(1) + body + "\n" + m.group(2), text)
+    if missing:
+        raise ReadmeError("README.md: cannot find the marker pair for " + ", ".join(
+            f"<!-- {key}:start --> ... <!-- {key}:end -->" for key in missing)
+            + " (each marker on its own line; put them back where the block belongs)")
 
     def fresh(m):
         name = m.group(2)
@@ -242,20 +280,31 @@ def write_files(folder, files):
     return report
 
 
-def summary_markdown(numbers, report, snake_notes, live):
-    lines = ["## Profile assets", ""]
-    fallbacks = [r for r, s in numbers.items() if s["source"] != "live"]
-    if live and not fallbacks:
-        lines.append("All numbers came live from the GitHub API.")
-    elif live:
-        lines.append(f"**{len(fallbacks)} of {len(numbers)} repositories could not be read from the GitHub API** "
-                     "\u2014 their cards were drawn with the last known numbers.")
-    else:
-        lines.append("Built without asking the GitHub API (last known numbers).")
+def numbers_sentence(numbers, live):
+    """One plain sentence on where the numbers came from (summary and warning)."""
+    stale = [r for r, s in numbers.items() if s["source"] in ("published", "committed")]
+    unknown = [r for r, s in numbers.items() if s["source"] == "none"]
+    if not stale and not unknown:
+        return "All numbers came live from the GitHub API."
+    parts = []
+    if stale:
+        parts.append(f"{len(stale)} drawn with the last known numbers ({', '.join(stale)})")
+    if unknown:
+        parts.append(f"{len(unknown)} with no known numbers at all, so their cards show none ({', '.join(unknown)})")
+    lead = (f"{len(stale) + len(unknown)} of {len(numbers)} repositories could not be read from the GitHub API"
+            if live else "Built without asking the GitHub API")
+    return lead + ": " + "; ".join(parts) + "."
+
+
+def summary_markdown(numbers, report, snake_notes, live, failed=()):
+    lines = ["## Profile assets", "", numbers_sentence(numbers, live)]
     lines += ["", "| Repository | Stars | Forks | Numbers from |", "| --- | ---: | ---: | --- |"]
     for repo, s in numbers.items():
         note = f" \u2014 {s['note']}" if s.get("note") else ""
-        lines.append(f"| {repo} | {s['stars']} | {s['forks']} | {s['source']}{note} |")
+        shown = (s["stars"], s["forks"]) if s["source"] != "none" else ("\u2013", "\u2013")
+        lines.append(f"| {repo} | {shown[0]} | {shown[1]} | {s['source']}{note} |")
+    if failed:
+        lines += ["", "**Cards that could not be drawn** (the published ones stay): " + ", ".join(failed)]
     lines += ["", "**Snake**", ""] + [f"- {note}" for note in (snake_notes or ["not built in this run"])]
     lines += ["", f"**Files built** \u2014 {len(report)}, {sum(s for _, s, _ in report) / 1024:.0f} KB in total", ""]
     lines += [f"- {name} ({size / 1024:.1f} KB)" for name, size, _ in report]
@@ -282,8 +331,12 @@ def main(argv=None):
     if args.check:
         stale = [name for name, svg in static.items() if read_text(os.path.join(ROOT, "assets", name)) != svg]
         readme = read_text(readme_path)
-        if sync_readme(readme, cfg, static) != readme:
-            stale.append("README.md")
+        try:
+            if sync_readme(readme, cfg, static) != readme:
+                stale.append("README.md")
+        except ReadmeError as err:
+            print(err)
+            return 1
         if stale:
             print("stale (run python3 scripts/build_profile.py):", ", ".join(stale))
             return 1
@@ -295,7 +348,11 @@ def main(argv=None):
         print(f"assets/: {len(report)} files, {sum(s for _, s, _ in report) / 1024:.0f} KB, "
               f"{sum(1 for r in report if r[2])} changed")
         readme = read_text(readme_path)
-        synced = sync_readme(readme, cfg, static)
+        try:
+            synced = sync_readme(readme, cfg, static) if readme else readme
+        except ReadmeError as err:
+            print(err)
+            return 1
         if readme and synced != readme:
             with open(readme_path, "w", encoding="utf-8", newline="\n") as f:
                 f.write(synced)
@@ -309,8 +366,9 @@ def main(argv=None):
         numbers = stats.gather(repos, live=args.live, token=os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"),
                                published=published, committed=committed)
         for repo, s in numbers.items():
-            print(f"  {repo}: {s['stars']} stars, {s['forks']} forks ({s['source']})")
-        files = card_assets(cfg, numbers)
+            print(f"  {repo}: " + (f"{s['stars']} stars, {s['forks']} forks" if s["source"] != "none" else "no numbers known")
+                  + f" ({s['source']})")
+        files, failed = card_assets(cfg, numbers)
         snake, snake_notes = snake_assets(args.snake_dir, args.previous) if (args.snake_dir or args.previous) else ({}, [])
         files.update(snake)
         # stats.json: keep the old timestamp when nothing changed, so the publish step can skip
@@ -333,13 +391,22 @@ def main(argv=None):
             with open(os.path.join(ROOT, "data", "stats.json"), "w", encoding="utf-8") as f:
                 f.write(stats.dump(numbers, when))
             print("data/stats.json refreshed")
-        fallbacks = [r for r, s in numbers.items() if s["source"] != "live"]
-        if args.live and fallbacks:
-            print(f"::warning title=Profile cards::{len(fallbacks)} of {len(numbers)} repositories could not be read "
-                  f"from the GitHub API; last known numbers were used ({', '.join(fallbacks)})")
+        # what needs a look goes into the log as GitHub annotations, and into the summary
+        if args.live and any(s["source"] != "live" for s in numbers.values()):
+            print("::warning title=Profile cards::" + numbers_sentence(numbers, True))
+        if failed:
+            print(f"::warning title=Profile cards::could not draw the card(s) for {', '.join(failed)}; "
+                  "the published version stays")
+        if args.snake_dir:
+            for note in snake_notes:
+                if "no new snake" in note or "malformed" in note:
+                    print("::warning title=Snake::" + note)
         if args.summary:
             with open(args.summary, "a", encoding="utf-8") as f:
-                f.write(summary_markdown(numbers, report, snake_notes, args.live))
+                f.write(summary_markdown(numbers, report, snake_notes, args.live, failed))
+        if failed and len(failed) == len(cfg["projects"]):
+            print("::error title=Profile cards::no card could be drawn")
+            return 1
     return 0
 
 

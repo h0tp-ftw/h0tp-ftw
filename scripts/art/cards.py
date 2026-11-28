@@ -5,7 +5,7 @@ These are rebuilt by the workflow with fresh numbers and published to the
 """
 import re
 
-from .core import Doc, compact, count, measure, mix, n, normalise
+from .core import Doc, compact, count, fit, measure, mix, n, normalise
 from . import sprites
 from .tiles import (ICON_FORK, ICON_STAR, MX, MY, TILE_W, WIDE_W, arrow, card, card_edge,
                     card_fill, hairline, icon)
@@ -32,13 +32,13 @@ def lang_dot(doc, x, cy, language, r=5):
     return 2 * r
 
 
-def meta_row(doc, x, base, language, stars, forks, size=12.5):
+def meta_row(doc, x, base, language, stars, forks, size=12.5, room=352):
     """'● Python  ★ 13  ⑂ 2' - stars and forks only when there are any."""
     p = doc.p
     caption = p["subtext0"] if doc.dark else p["subtext1"]
     if language:
         x += lang_dot(doc, x, base - size * 0.34, language) + 7
-        x += doc.text(x, base, language, "mono-400", size, caption) + 18
+        x += doc.text(x, base, fit(language, "mono-400", size, room - 150), "mono-400", size, caption) + 18
     for value, path, colour in ((stars, ICON_STAR, star_colour(doc)), (forks, ICON_FORK, p["overlay1"])):
         if count(value) > 0:
             icon(doc, path, x, base - size * 0.86, size * 1.02, colour)
@@ -54,6 +54,7 @@ def rich_lines(text, size, width, max_lines, font="inter-400", code_font="mono-4
     [(word, is_code)] that fit 'width'; overflow ends in an ellipsis.
     With balance=True the lines are evened out (like CSS text-wrap: balance):
     same number of lines, but the narrowest measure that still gives it."""
+    text = "" if text is None else str(text)
     lines = _rich_lines(text, size, width, max_lines, font, code_font)
     fits = not max_lines or len(_rich_lines(text, size, width, None, font, code_font)) <= max_lines
     if balance and fits and len(lines) > 1:
@@ -70,15 +71,18 @@ def rich_lines(text, size, width, max_lines, font="inter-400", code_font="mono-4
 
 
 def _rich_lines(text, size, width, max_lines, font, code_font):
-    words = []
-    for i, chunk in enumerate(str(text).split("\x60")):
-        code = i % 2 == 1
-        for word in normalise(chunk, code_font if code else font).split():
-            words.append((word, code))
     space = measure(" ", font, size)
 
     def w_of(word, code):
         return measure(word, code_font, size * 0.92) + 8 if code else measure(word, font, size)
+
+    words = []
+    for i, chunk in enumerate(str(text).split("\x60")):
+        code = i % 2 == 1
+        for word in normalise(chunk, code_font if code else font).split():
+            if w_of(word, code) > width:            # one word wider than the line: cut it
+                word = fit(word, code_font, size * 0.92, width - 8) if code else fit(word, font, size, width)
+            words.append((word, code))
 
     lines, cur, cur_w = [], [], 0.0
     for word, code in words:
@@ -142,31 +146,34 @@ def _flagship_frame(doc, side, accent):
 def flagship_identity(theme, project):
     """Left half of the flagship: where it lives, its name, his one-line pitch."""
     name = project.get("title") or project["repo"].split("/")[-1]
-    doc = Doc(TILE_W, FLAGSHIP_H, theme, f"{name} \u2014 {plain(project['description'])}")
+    doc = Doc(TILE_W, FLAGSHIP_H, theme, caption_of(name, project.get("description")))
     p = doc.p
     accent = p["mauve"]
     x0, y0, w, h = _flagship_frame(doc, "a", accent)
     px = x0 + 32
     caption = p["subtext0"] if doc.dark else p["subtext1"]
     ky = y0 + 48
-    kx = px + doc.text(px, ky, "~/projects/" + project["repo"].split("/")[-1], "mono-400", 13, caption)
     badge = "FLAGSHIP"
-    bw = measure(badge, "mono-500", 10.5, 0.08) + 20
+    bw = measure(badge, "mono-500", 12, 0.06) + 20
+    path = fit("~/projects/" + project["repo"].split("/")[-1], "mono-400", 13, w - 64 - 12 - bw)
+    kx = px + doc.text(px, ky, path, "mono-400", 13, caption)
     bx = kx + 12
-    doc.add(f'<rect x="{n(bx)}" y="{n(ky - 14.5)}" width="{n(bw)}" height="20" rx="10" fill="{accent}" fill-opacity="0.12"/>'
-            f'<rect x="{n(bx + 0.5)}" y="{n(ky - 14)}" width="{n(bw - 1)}" height="19" rx="9.5" stroke="{accent}" stroke-opacity="0.4"/>')
-    doc.text(bx + 10, ky - 0.8, badge, "mono-500", 10.5, mix(accent, p["text"], 0.38), tracking=0.08)
-    # the name: as large as the tile allows
+    doc.add(f'<rect x="{n(bx)}" y="{n(ky - 15.5)}" width="{n(bw)}" height="22" rx="11" fill="{accent}" fill-opacity="0.12"/>'
+            f'<rect x="{n(bx + 0.5)}" y="{n(ky - 15)}" width="{n(bw - 1)}" height="21" rx="10.5" stroke="{accent}" stroke-opacity="0.4"/>')
+    badge_ink = mix(accent, p["text"], 0.38) if doc.dark else doc.ink("mauve", mix(card_fill(doc), accent, 0.3))
+    doc.text(bx + 10, ky - 0.3, badge, "mono-500", 12, badge_ink, tracking=0.06)
+    # the name: as large as the tile allows, and cut only if it still does not fit at 40px
     size = 72
     while size > 40 and measure(name, "outfit-700", size, -0.035) > w - 64:
         size -= 1
-    doc.text(px - size * 0.04, y0 + 134, name, "outfit-700", size, p["text"], tracking=-0.035)
-    lines = rich_lines(project["description"], 17, w - 64, 3)
+    shown = fit(name, "outfit-700", size, w - 64, tracking=-0.035)
+    doc.text(px - size * 0.04, y0 + 134, shown, "outfit-700", size, p["text"], tracking=-0.035)
+    lines = rich_lines(project.get("description"), 17, w - 64, 3)
     draw_rich(doc, px, y0 + 172, lines, 17, 25.5, p["subtext1"])
     if project.get("language"):
         ly = y0 + h - 30
         lx = px + lang_dot(doc, px, ly - 4.5, project["language"]) + 8
-        doc.text(lx, ly, project["language"], "mono-400", 13, caption)
+        doc.text(lx, ly, fit(project["language"], "mono-400", 13, w - 64 - 20), "mono-400", 13, caption)
     card_edge(doc, x0, y0, w, h, 24)
     return doc.render()
 
@@ -176,7 +183,9 @@ def flagship_numbers(theme, project, stats):
     for the same repo, live stars and forks, and the way in."""
     name = project.get("title") or project["repo"].split("/")[-1]
     stars, forks = stats.get("stars", 0), stats.get("forks", 0)
-    doc = Doc(TILE_W, FLAGSHIP_H, theme, f"{name}: {compact(stars)} stars, {compact(forks)} forks \u2014 open on GitHub")
+    have = known(stats)                         # no numbers known at all -> dashes, never a made-up 0
+    doc = Doc(TILE_W, FLAGSHIP_H, theme, (f"{name}: {compact(stars)} stars, {compact(forks)} forks" if have else str(name))
+              + " \u2014 open on GitHub")
     p = doc.p
     accent = p["mauve"]
     x0, y0, w, h = _flagship_frame(doc, "b", accent)
@@ -212,26 +221,38 @@ def flagship_numbers(theme, project, stats):
     nx = px
     for value, label, path, tint in ((stars, "STARS", ICON_STAR, star_colour(doc)),
                                      (forks, "FORKS", ICON_FORK, p["overlay1"])):
-        num_w = doc.text(nx - 1, ry + 52, compact(value), "outfit-700", 38, p["text"], tracking=-0.02)
-        icon(doc, path, nx, ry + 62.5, 12.5, tint)
-        lab_w = doc.text(nx + 18, ry + 73, label, "mono-500", 11, caption, tracking=0.1)
-        nx += max(num_w, 18 + lab_w) + 26
+        num_w = doc.text(nx - 1, ry + 52, compact(value) if have else "\u2013", "outfit-700", 38,
+                         p["text"] if have else caption, tracking=-0.02)
+        icon(doc, path, nx, ry + 62, 13, tint)
+        lab_w = doc.text(nx + 18, ry + 73, label, "mono-500", 12, caption, tracking=0.06)
+        nx += max(num_w, 18 + lab_w) + 22
     # the call to action (the whole tile is the link; this is its affordance)
     label = "Open on GitHub"
-    bw = measure(label, "inter-600", 14.5) + 22 + 21 + 18
+    bw = measure(label, "inter-600", 14.5) + 20 + 21 + 16
     bh = 44
     bx, by = x0 + w - 32 - bw, ry + 32
     ink = p["crust"] if doc.dark else p["base"]
     doc.add(f'<rect x="{n(bx)}" y="{n(by)}" width="{n(bw)}" height="{bh}" rx="{bh / 2}" fill="{p["text"]}"/>')
-    tw = doc.text(bx + 22, by + bh / 2 + 5, label, "inter-600", 14.5, ink)
-    arrow(doc, bx + 22 + tw + 8, by + bh / 2 - 6.5, 13, ink, 0.75)
+    tw = doc.text(bx + 20, by + bh / 2 + 5, label, "inter-600", 14.5, ink)
+    arrow(doc, bx + 20 + tw + 8, by + bh / 2 - 6.5, 13, ink, 0.75)
     card_edge(doc, x0, y0, w, h, 24)
     return doc.render()
 
 
 def plain(text):
     """Description without the code-span backticks (for titles / alt text)."""
-    return str(text).replace("\x60", "")
+    return "" if text is None else str(text).replace("\x60", "")
+
+
+def caption_of(name, description):
+    """'name — description', or just the name when there is no description."""
+    text = plain(description).strip()
+    return f"{name} \u2014 {text}" if text else str(name)
+
+
+def known(stats):
+    """False when we have no numbers at all for a repository (never seen it)."""
+    return bool(stats) and stats.get("source") != "none"
 
 
 # ---------------------------------------------------------------- project card
@@ -240,24 +261,25 @@ def project(theme, proj, stats):
     """A small project tile: name, one-line description, language, stars/forks."""
     W, H = TILE_W, 166
     name = proj.get("title") or proj["repo"].split("/")[-1]
-    doc = Doc(W, H, theme, f"{name} \u2014 {plain(proj['description'])}")
+    doc = Doc(W, H, theme, caption_of(name, proj.get("description")))
     p = doc.p
     x0, y0, w, h = MX, MY, W - 2 * MX, H - 2 * MY
     card(doc, x0, y0, w, h, card_fill(doc))
     px = x0 + 22
-    # fit the name: shrink a little before cutting
+    # fit the name beside the arrow: shrink a little first, then cut
+    room = w - 44 - 28 - 14
     size = 20
-    while size > 15 and measure(name, "outfit-600", size) > w - 44 - 40:
+    while size > 15 and measure(name, "outfit-600", size, -0.005) > room:
         size -= 0.5
-    doc.text(px, y0 + 40, name, "outfit-600", size, p["text"], tracking=-0.005)
+    doc.text(px, y0 + 40, fit(name, "outfit-600", size, room, tracking=-0.005), "outfit-600", size, p["text"], tracking=-0.005)
     # go-arrow, top right
     cx, cy = x0 + w - 22 - 14, y0 + 33
     colour, alpha = hairline(doc)
     doc.add(f'<circle cx="{cx}" cy="{cy}" r="13.5" stroke="{colour}" stroke-opacity="{alpha + 0.04}"/>')
     arrow(doc, cx - 6.5, cy - 6.5, 13, p["overlay1"] if doc.dark else p["overlay2"])
-    lines = rich_lines(proj["description"], 14, w - 44, 2)
-    draw_rich(doc, px, y0 + 68, lines, 14, 21.5, p["subtext1"] if doc.dark else p["subtext0"])
-    meta_row(doc, px, y0 + h - 24, proj.get("language"), stats.get("stars", 0), stats.get("forks", 0))
+    lines = rich_lines(proj.get("description"), 14, w - 44, 2)
+    draw_rich(doc, px, y0 + 68, lines, 14, 21.5, p["subtext1"] if doc.dark else doc.ink("subtext0"))
+    meta_row(doc, px, y0 + h - 24, proj.get("language"), stats.get("stars", 0), stats.get("forks", 0), room=w - 44)
     card_edge(doc, x0, y0, w, h)
     return doc.render()
 
@@ -271,10 +293,12 @@ SNAKE_COLOURS = {
 }
 
 
-def snake_card(theme, snake_svg, caption="watch the snake eat my commits"):
+def snake_card(theme, snake_svg):
     """Put the contribution snake (the SVG Platane/snk generated) on a card that
     matches the rest. Returns None if the snake does not look like an SVG we can
-    embed - the caller then publishes the plain snake instead."""
+    embed - the caller then publishes the plain snake instead.
+    (No words in this image: it is 816px wide and shrinks to the column on a
+    phone, where any caption would be unreadable. The README carries the line.)"""
     m = re.search(r"<svg\b([^>]*)>(.*)</svg>\s*$", snake_svg, re.S)
     if not m:
         return None
@@ -292,15 +316,13 @@ def snake_card(theme, snake_svg, caption="watch the snake eat my commits"):
         return None
     W = WIDE_W
     x0, y0, w = MX, MY, W - 2 * MX
-    pad_x, top, bottom = 22, 40, 14
+    pad_x, top, bottom = 22, 16, 14
     iw = w - 2 * pad_x
     ih = iw * vh / vw
     h = top + ih + bottom
     H = round(h + 2 * MY)
     doc = Doc(W, H, theme, "Contribution graph, eaten by a snake")
-    p = doc.p
     card(doc, x0, y0, w, h, card_fill(doc))
-    doc.text(x0 + pad_x + 4, y0 + 30, "# " + caption, "mono-400", 12.5, p["overlay2"] if doc.dark else p["overlay2"])
     doc.add(f'<svg x="{n(x0 + pad_x)}" y="{n(y0 + top)}" width="{n(iw)}" height="{n(ih)}" '
             f'viewBox="{n(vx)} {n(vy)} {n(vw)} {n(vh)}">{inner}</svg>')
     card_edge(doc, x0, y0, w, h)

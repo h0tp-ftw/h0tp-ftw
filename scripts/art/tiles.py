@@ -6,7 +6,7 @@ placed side by side or stacked in the README get even gaps without any CSS.
 import math
 import random
 
-from .core import Doc, measure, mix, n, text_path, wrap
+from .core import Doc, fit, measure, mix, n, readable, text_path, wrap
 from . import sprites
 
 TILE_W = 408          # two tiles side by side fit GitHub's README column (846px on a
@@ -146,15 +146,21 @@ def hero(theme, cfg):
     px = x0 + 28
 
     # identity chip: ~/h0tp-ftw  ·  portfolio & code
-    cx = doc.text(px, y0 + 40, "~/", "mono-500", 12.5, p["mauve"] if doc.dark else p["blue"])
+    soft = p["subtext1"] if doc.dark else doc.ink("subtext0")     # small secondary text
+    cx = doc.text(px, y0 + 40, "~/", "mono-500", 12.5, p["mauve"] if doc.dark else doc.ink("blue"))
     cx = px + cx
     cx += doc.text(cx, y0 + 40, cfg["handle"], "mono-700", 12.5, p["text"])
-    doc.text(cx + 12, y0 + 40, cfg["role"], "mono-400", 12.5, p["subtext1"] if doc.dark else p["subtext0"])
+    doc.text(cx + 12, y0 + 40, fit(cfg["role"], "mono-400", 12.5, x0 + w - 24 - cx - 12), "mono-400", 12.5, soft)
 
     # greeting + name
     doc.text(px - 1, y0 + 98, "Hi, I\u2019m", "outfit-500", 36, p["subtext1"], tracking=-0.02)
-    size = 112
-    d, adv = text_path(cfg["name"], "outfit-600")
+    unit = 4                                    # Clawd's pixel size: whole pixels stay crisp
+    room = w - 56 - 18 - sprites.CLAWD_W * unit  # what is left for the name beside him
+    size, name = 112, cfg["name"]
+    while size > 56 and measure(name, "outfit-600", size) > room:
+        size -= 2
+    name = fit(name, "outfit-600", size, room)
+    d, adv = text_path(name, "outfit-600")
     name_w = adv * size / 1000
     base_y = y0 + 194
     gid = "ng"
@@ -164,7 +170,6 @@ def hero(theme, cfg):
     doc.add(f'<path transform="translate({n(px - 0.04 * size)} {n(base_y)}) scale({size / 1000:.4f})" d="{d}" fill="url(#{gid})"/>')
 
     # Clawd stands on the baseline, to the right of the name
-    unit = 4                                    # whole pixels, so the sprite stays crisp
     sprites.clawd(doc, round(px - 0.04 * size + name_w + 18), base_y - 9 * unit, unit)
 
     # lede (two lines), the flagship's name underlined like the link on the site
@@ -172,7 +177,7 @@ def hero(theme, cfg):
     lines = wrap(cfg["lede"], lede_font, lede_size, w - 56, max_lines=2)
     for i, line in enumerate(lines):
         ly = y0 + 246 + i * 21
-        doc.text(px, ly, line, lede_font, lede_size, p["subtext1"] if doc.dark else p["subtext0"])
+        doc.text(px, ly, line, lede_font, lede_size, soft)
         mark = cfg.get("lede_mark")
         if mark and mark in line:
             mx0 = px + measure(line[:line.index(mark)], lede_font, lede_size)
@@ -265,7 +270,7 @@ def _keyframes(name, points, cycle, fmt):
 
 def terminal(theme, cfg):
     """The terminal tile: static intro, then 'Just another <word> FOSS developer'
-    typed, held and erased word after word (pure SVG/SMIL, no script)."""
+    typed, held and erased word after word (stepped CSS, no script)."""
     W, H = TILE_W, 300
     t = cfg["terminal"]
     doc = Doc(W, H, theme, f"{t['title']} \u2014 {cfg['tagline']}")
@@ -278,27 +283,38 @@ def terminal(theme, cfg):
     doc.add(f'<rect x="{x0}" y="{y0 + bar - 0.5}" width="{w}" height="1" fill="{colour}" fill-opacity="{alpha}"/>')
     for i, tone in enumerate(("red", "yellow", "green")):
         doc.add(f'<circle cx="{x0 + 22 + i * 19}" cy="{n(y0 + bar / 2)}" r="5.5" fill="{p[tone]}"/>')
-    doc.text(x0 + w / 2, y0 + bar / 2 + 4, t["title"], "mono-400", 11.5, p["overlay2"] if doc.dark else p["overlay1"], anchor="middle")
+    bar_fill = p["crust"] if doc.dark else p["mantle"]
+    doc.text(x0 + w / 2, y0 + bar / 2 + 4.2, fit(t["title"], "mono-400", 12, w - 160), "mono-400", 12,
+             p["overlay2"] if doc.dark else doc.ink("overlay1", bar_fill), anchor="middle")
 
-    # the longest line decides the type size: it has to fit with 18px to spare on each side
+    # The longest line decides the type size: 12px when it fits (51 columns do), smaller
+    # down to 10px for longer lines, and anything longer than that is cut with an ellipsis.
     words = t["words"]
-    cols = max([len(out) for _, out, _ in t["intro"]]
+    prompt_cols = len(t["user"]) + len(t["host"]) + 5
+    font, margin, smallest = "mono-400", 14, 10.0
+    most = int((w - 2 * margin) / (smallest * 0.6))
+
+    def clip(text, room=most):
+        return text if len(text) <= room else text[:max(1, room - 1)].rstrip() + "…"
+    intro = [(clip(cmd, most - prompt_cols), clip(out), tone) for cmd, out, tone in t["intro"]]
+    status_cmd = clip(t["status_cmd"], most - prompt_cols)
+    cols = max([len(out) for _, out, _ in intro]
                + [len(t["prefix"]) + max(len(word) for word in words) + 2 + len(t["suffix"])]
-               + [len(t["user"]) + len(t["host"]) + 5 + len(cmd) for cmd in [c for c, _, _ in t["intro"]] + [t["status_cmd"]]])
-    font = "mono-400"
-    size = min(12.0, round((w - 36) / (cols * 0.6), 2))
+               + [prompt_cols + len(cmd) for cmd in [c for c, _, _ in intro] + [status_cmd]])
+    size = max(smallest, min(12.0, int((w - 2 * margin) / (cols * 0.6) * 100) / 100))
     cw = size * 0.6
-    px = x0 + (w - cols * cw) / 2 if size < 12 else x0 + 20
-    prompt = [(t["user"], p["green"]), ("@", p["subtext0"]), (t["host"], p["blue"]),
-              (":", p["subtext0"]), ("~", p["peach"]), ("$", p["subtext0"])]
+    px = x0 + min(20, (w - cols * cw) / 2)
+    dim = doc.ink("subtext0")
+    prompt = [(t["user"], doc.ink("green")), ("@", dim), (t["host"], doc.ink("blue")),
+              (":", dim), ("~", doc.ink("peach")), ("$", dim)]
     y = y0 + bar + 42
     step, gap = 28, 14
-    for cmd, out, tone in t["intro"]:
+    for cmd, out, tone in intro:
         doc.runs(px, y, prompt + [(" " + cmd, p["text"])], size, font)
         y += step
-        doc.text(px, y, out, font, size, p[tone])
+        doc.text(px, y, out, font, size, doc.ink(tone if tone in p else "text"))
         y += step + gap
-    doc.runs(px, y, prompt + [(" " + t["status_cmd"], p["text"])], size, font)
+    doc.runs(px, y, prompt + [(" " + status_cmd, p["text"])], size, font)
     y += step
 
     # ---- status line. Three kinds of moving parts, all stepped CSS (an SVG inside <img>
@@ -321,7 +337,7 @@ def terminal(theme, cfg):
         visible = [(0.0, 1 if first else 0)] + [(tm, 1 if k else 0) for tm, k in shown if tm > 0]
         css.append(f".w{i}{{animation-name:w{i}}}" + _keyframes(f"w{i}", visible, cycle, lambda v: f"opacity:{v}"))
         doc.add(f'<g class="w w{i}"' + ("" if first else ' opacity="0"') + ">")
-        doc.text(word_x, y, word, "mono-700", size, p["yellow"])
+        doc.text(word_x, y, word, "mono-700", size, doc.ink("yellow"))
         doc.add("</g>")
         edge += [(tm, k) for tm, k in shown if tm > 0]
     edge = [(0.0, len(words[0]))] + sorted(edge)
@@ -329,7 +345,7 @@ def terminal(theme, cfg):
     longest = max(len(word) for word in words)
     doc.add(f'<g class="e" transform="translate({n(len(words[0]) * cw)} 0)">'
             f'<rect x="{n(word_x)}" y="{n(y - size * 1.05)}" width="{n((longest + 0.5) * cw)}" height="{n(size * 1.5)}" fill="{p["base"]}"/>'
-            f'<rect class="cur" x="{n(word_x + 1)}" y="{n(y - size * 0.92)}" width="{n(cw * 0.7)}" height="{n(size * 1.2)}" fill="{p["yellow"]}"/>')
+            f'<rect class="cur" x="{n(word_x + 1)}" y="{n(y - size * 0.92)}" width="{n(cw * 0.7)}" height="{n(size * 1.2)}" fill="{doc.ink("yellow")}"/>')
     doc.text(word_x + cw * 1.3, y, suffix, font, size, p["text"])
     doc.add("</g>")
     css.append(".cur{animation:cur 1.06s step-end infinite}@keyframes cur{0%,100%{opacity:1}50%{opacity:0}}"
@@ -393,13 +409,13 @@ def pill(theme, label, note="", kind="ghost", glyph=None):
     doc = Doc(W, H, theme, label + (" \u2014 " + note if note else ""))
     x0, y0 = PILL_MX, PILL_MY
     if kind == "primary":
-        fill = p["text"] if doc.dark else p["text"]
+        fill = p["text"]
         ink = p["crust"] if doc.dark else p["base"]
-        dim = mix(ink, fill, 0.32)
+        dim = readable(mix(ink, fill, 0.32), fill, ink)
         doc.add(f'<rect x="{x0}" y="{y0}" width="{w}" height="{PILL_H}" rx="{PILL_H / 2}" fill="{fill}"/>')
     else:
-        fill = p["base"] if doc.dark else p["base"]
-        ink, dim = p["text"], (p["subtext0"] if doc.dark else p["subtext0"])
+        fill = p["base"]
+        ink, dim = p["text"], doc.ink("subtext0")
         doc.add(f'<rect x="{x0}" y="{y0}" width="{w}" height="{PILL_H}" rx="{PILL_H / 2}" fill="{fill}"/>'
                 f'<rect x="{x0 + 0.5}" y="{y0 + 0.5}" width="{w - 1}" height="{PILL_H - 1}" rx="{PILL_H / 2 - 0.5}" '
                 f'stroke="{p["text"]}" stroke-opacity="{0.2 if doc.dark else 0.22}"/>')
@@ -429,10 +445,9 @@ ACCENTS = {           # one accent per section, as on the site
 }
 
 
-def accent_text(doc, tone):
+def accent_text(doc, tone, background=None):
     """Accent colour that is safe for small text (Latte hues are deepened)."""
-    c = doc.p[tone]
-    return c if doc.dark else mix(c, doc.p["text"], 0.35)
+    return doc.ink(tone, background)
 
 
 def eyebrow(theme, index, path, accent="projects"):
@@ -443,12 +458,19 @@ def eyebrow(theme, index, path, accent="projects"):
     p = doc.p
     tone = ACCENTS[accent][0]
     size = 13
-    parts = [(index, p["subtext0"], "mono-500"), ("  /  ", mix(p["text"], p["base"], 0.55), "mono-400"),
-             (path, accent_text(doc, tone), "mono-500")]
+    page = "#0d1117" if doc.dark else "#ffffff"   # no card: the label sits on GitHub's page
+    path = fit(path, "mono-500", size, 240)
+    parts = [(index, doc.ink("subtext0", page), "mono-500"), ("  /  ", None, "mono-400"),
+             (path, accent_text(doc, tone, page), "mono-500")]
     total = sum(measure(t, f, size) for t, _, f in parts)
     x = (W - total) / 2
     y = mid + 4.5
-    doc.runs(x, y, parts, size)
+    for text, fill, font in parts:
+        if fill is None:                          # the slash is a divider, not text to read
+            x += doc.text(x, y, text, font, size, mix(p["text"], page, 0.55), attrs=' data-decor="1"')
+        else:
+            x += doc.text(x, y, text, font, size, fill)
+    x = (W - total) / 2
     gap = 18
     for side, (xa, xb) in enumerate(((MX, x - gap), (x + total + gap, W - MX))):
         gid = f"h{side}"
@@ -479,9 +501,13 @@ def drivers(theme, items, accent="setup"):
         if i:
             doc.add(f'<rect x="{n(cx - 0.5)}" y="{y0 + 14}" width="1" height="{h - 28}" fill="{colour}" fill-opacity="{alpha}"/>')
         tx = cx + 24
-        doc.add(f'<rect x="{n(tx)}" y="{n(y0 + 19.5)}" width="5" height="5" fill="{p[tone]}" shape-rendering="crispEdges"/>')
-        doc.text(tx + 12, y0 + 26, it["kind"], "mono-500", 11.5, accent_text(doc, tone), tracking=0.03)
-        doc.text(tx, y0 + 50, it["name"], "outfit-600", 18, p["text"])
+        doc.add(f'<rect x="{n(tx)}" y="{n(y0 + 19.5)}" width="5" height="5" fill="{p[tone]}" shape-rendering="crispEdges"/>')  # bullet
+        room = cell - 24 - 16
+        doc.text(tx + 12, y0 + 26.5, fit(it["kind"], "mono-500", 12, room - 12), "mono-500", 12, accent_text(doc, tone, card_fill(doc)), tracking=0.02)
+        size = 18
+        while size > 14 and measure(it["name"], "outfit-600", size) > room:
+            size -= 0.5
+        doc.text(tx, y0 + 50, fit(it["name"], "outfit-600", size, room), "outfit-600", size, p["text"])
     card_edge(doc, x0, y0, w, h)
     return doc.render()
 
@@ -502,8 +528,10 @@ def footer(theme, cfg):
     doc = Doc(W, H, theme, f"{t['user']}@{t['host']}:~$ exit")
     p = doc.p
     size = 13
-    runs = [(t["user"], p["green"], "mono-500"), ("@", p["overlay1"], "mono-400"), (t["host"], p["blue"], "mono-500"),
-            (":", p["overlay1"], "mono-400"), ("~", p["peach"], "mono-500"), ("$", p["overlay1"], "mono-400"),
+    page = "#0d1117" if doc.dark else "#ffffff"
+    dim = doc.ink("overlay1", page)
+    runs = [(t["user"], doc.ink("green", page), "mono-500"), ("@", dim, "mono-400"), (t["host"], doc.ink("blue", page), "mono-500"),
+            (":", dim, "mono-400"), ("~", doc.ink("peach", page), "mono-500"), ("$", dim, "mono-400"),
             (" exit", p["overlay2"] if doc.dark else p["subtext1"], "mono-400")]
     unit = 2
     cat_w = sprites.CAT_W * unit
