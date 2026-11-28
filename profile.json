@@ -1,0 +1,111 @@
+{
+  "_": "Everything the README art is built from. Edit, then run: python3 scripts/build_profile.py",
+  "user": "h0tp-ftw",
+  "name": "h0tp",
+  "handle": "h0tp-ftw",
+  "role": "portfolio & code",
+  "tagline": "FOSS developer and AI enthusiast",
+  "lede": "Building autonomous agent systems, dev tools, and learning utilities like Ankimon.",
+  "lede_mark": "Ankimon",
+  "terminal": {
+    "title": "h0tp@portfolio: ~",
+    "user": "h0tp",
+    "host": "portfolio",
+    "intro": [
+      [
+        "whoami",
+        "FOSS developer and AI enthusiast",
+        "mauve"
+      ],
+      [
+        "cat skills.txt",
+        "Bioinformatics · Game Dev · RL & AI · Cybersecurity",
+        "text"
+      ]
+    ],
+    "status_cmd": "cat status.txt",
+    "prefix": "Just another ",
+    "suffix": "FOSS developer",
+    "words": [
+      "unpaid",
+      "unknown",
+      "overworked",
+      "broke",
+      "caffeinated",
+      "sleep-deprived",
+      "passionate",
+      "dedicated"
+    ]
+  },
+  "links": {
+    "portfolio": "https://h0tp-ftw.github.io",
+    "discord": "https://discordapp.com/users/445586026451173377",
+    "setup": "https://h0tp-ftw.github.io/#my-setup",
+    "secret": "https://github.com/h0tp-ftw/h0tp-ftw/blob/main/secret.md"
+  },
+  "drivers": [
+    {
+      "kind": "os",
+      "name": "Bluefin Linux"
+    },
+    {
+      "kind": "ide",
+      "name": "Antigravity"
+    },
+    {
+      "kind": "cli",
+      "name": "Gemini CLI"
+    },
+    {
+      "kind": "agent",
+      "name": "Jules"
+    }
+  ],
+  "projects": [
+    {
+      "repo": "h0tp-ftw/ankimon",
+      "title": "Ankimon",
+      "flagship": true,
+      "description": "Gamify your Anki reviews, Pokémon-style — catch, train & battle as you learn",
+      "language": "Python"
+    },
+    {
+      "repo": "h0tp-ftw/anki-vscode",
+      "description": "One-script setup to build & debug Anki add-ons right inside VS Code",
+      "language": "TypeScript"
+    },
+    {
+      "repo": "h0tp-ftw/shucky",
+      "description": "Zero-dep `SKILL.md` safety scanner + skill-finder, runnable via `npx`",
+      "language": "JavaScript"
+    },
+    {
+      "repo": "h0tp-ftw/acoustic-engine",
+      "description": "Recognize machine & alarm beep patterns with high accuracy",
+      "language": "Python"
+    },
+    {
+      "repo": "h0tp-ftw/api-key-cycler",
+      "description": "Cycle through API keys & env-var sets in your `.env` on demand",
+      "language": "PowerShell"
+    }
+  ],
+  "pills": [
+    {
+      "id": "portfolio",
+      "label": "Portfolio",
+      "note": "h0tp-ftw.github.io",
+      "kind": "primary",
+      "glyph": "clawd",
+      "href": "https://h0tp-ftw.github.io"
+    },
+    {
+      "id": "discord",
+      "label": "Discord",
+      "note": "say hi",
+      "kind": "ghost",
+      "glyph": "discord",
+      "href": "https://discordapp.com/users/445586026451173377"
+    }
+  ]
+}
