@@ -1,38 +1,122 @@
 name: Generate profile assets
 
-# Rebuilds the dynamic README art and publishes it to the `output` branch
-# (the README references these via raw.githubusercontent.com):
-#   * the contribution-graph snake (Platane/snk)
+# Rebuilds the live README art and publishes it to the "output" branch
+# (the README shows these files through raw.githubusercontent.com):
+#   * the project cards, with current stars and forks from the GitHub API
+#   * the contribution-graph snake (Platane/snk), placed on a matching card
+#
+# Every part may fail on its own. Whatever could not be rebuilt keeps the
+# version that is already published; nothing is ever removed or emptied.
 on:
   schedule:
-    - cron: "0 */12 * * *"   # twice a day
+    - cron: "17 */12 * * *"   # twice a day
   workflow_dispatch:
   push:
-    branches: [main]
+    # The redesign branch publishes too, so the cards already exist when the
+    # README that shows them reaches main. Remove that entry after merging.
+    branches: [main, "claude/readme-revamp"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: profile-assets
+  cancel-in-progress: false
 
 jobs:
   generate:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
-      - name: Ensure dist directory
-        run: mkdir -p dist
+      - name: Tests
+        id: tests
+        continue-on-error: true
+        run: python3 scripts/test_build.py
 
-      - name: Contribution-graph snake (light + dark)
+      # The snake action runs in a container as root: folders it creates itself
+      # cannot be written to afterwards, so make every folder first.
+      - name: Prepare folders and fetch what is published now
+        run: |
+          mkdir -p dist snk prev
+          if git fetch --quiet --no-tags --depth=1 origin output 2>/dev/null; then
+            git archive FETCH_HEAD | tar -x -C prev
+            echo "published now: $(ls prev | wc -l) files"
+          else
+            echo "no output branch yet (or it could not be read) - building from scratch"
+          fi
+
+      - name: Snake (snk's own palettes)
+        id: snake
+        continue-on-error: true
         uses: Platane/snk@v3
         with:
           github_user_name: ${{ github.repository_owner }}
           outputs: |
-            dist/snake.svg
-            dist/snake-dark.svg?palette=github-dark
+            snk/plain-light.svg
+            snk/plain-dark.svg?palette=github-dark
+
+      # Same snake in Catppuccin colours (Frappe for dark, Latte for light).
+      # Kept apart from the step above: if these options ever stop working,
+      # the plain snake is still there.
+      - name: Snake (Catppuccin colours)
+        id: snake_themed
+        continue-on-error: true
+        uses: Platane/snk@v3
+        with:
+          github_user_name: ${{ github.repository_owner }}
+          outputs: |
+            snk/themed-frappe.svg?color_snake=#ef9f76&color_dots=#414559,#5b4f7a,#8465ad,#ad85d4,#ca9ee6
+            snk/themed-latte.svg?color_snake=#fe640b&color_dots=#dce0e8,#d5bff5,#b993f2,#9c5ff0,#8839ef
+
+      - name: Project cards and snake card
+        id: cards
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: >
+          python3 scripts/build_profile.py --only cards --live
+          --dist dist --previous prev --snake-dir snk
+          --summary "$GITHUB_STEP_SUMMARY"
+
+      # If the step above crashed, the snake still gets out (without its card).
+      - name: Snake fallback
+        if: always()
+        run: |
+          copy() { if [ -s "$1" ] && [ ! -s "$2" ]; then cp "$1" "$2" && echo "fallback: $2 <- $1"; fi; }
+          copy snk/plain-light.svg dist/snake.svg
+          copy snk/plain-dark.svg dist/snake-dark.svg
+          copy snk/themed-frappe.svg dist/snake-frappe.svg
+          copy snk/themed-latte.svg dist/snake-latte.svg
+          copy snk/plain-dark.svg dist/snake-frappe.svg
+          copy snk/plain-light.svg dist/snake-latte.svg
 
       - name: Publish to the output branch
-        uses: crazy-max/ghaction-github-pages@v4
-        with:
-          target_branch: output
-          build_dir: dist
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        id: publish
+        if: always()
+        run: bash scripts/publish_output.sh dist output
+
+      - name: Verdict
+        if: always()
+        run: |
+          {
+            echo ""
+            echo "| Step | Result |"
+            echo "| --- | --- |"
+            echo "| Tests | ${{ steps.tests.outcome }} |"
+            echo "| Snake, snk palettes | ${{ steps.snake.outcome }} |"
+            echo "| Snake, Catppuccin colours | ${{ steps.snake_themed.outcome }} |"
+            echo "| Project cards | ${{ steps.cards.outcome }} |"
+            echo "| Publish | ${{ steps.publish.outcome }} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          fail=0
+          [ "${{ steps.tests.outcome }}" = success ] || { echo "::error::Tests failed - see the Tests step."; fail=1; }
+          [ "${{ steps.cards.outcome }}" = success ] || { echo "::error::The cards were not rebuilt; the published ones stay."; fail=1; }
+          [ "${{ steps.publish.outcome }}" = success ] || { echo "::error::Publishing failed; the published files stay as they were."; fail=1; }
+          if [ "${{ steps.snake.outcome }}" != success ] && [ "${{ steps.snake_themed.outcome }}" != success ]; then
+            echo "::error::The snake could not be generated; the published one stays."; fail=1
+          elif [ "${{ steps.snake_themed.outcome }}" != success ]; then
+            echo "::warning::The Catppuccin snake failed; the card shows snk's own palette."
+          fi
+          exit $fail
