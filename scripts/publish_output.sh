@@ -4,7 +4,7 @@
 #   scripts/publish_output.sh <folder> [branch] [remote]
 #
 # The README shows these files straight from the branch, so the rules are:
-#   * a file that is published and was NOT rebuilt in this run is kept as it is
+#   * a file that is published and was NOT rebuilt in this run is kept exactly as it is
 #   * an empty or malformed file never replaces a good one
 #   * if the branch cannot be read, nothing is pushed (better stale than gone)
 #   * nothing changed -> no commit
@@ -50,36 +50,44 @@ if [ -n "$heads" ]; then
   old="refs/remotes/$remote/$branch"
 fi
 
-# 2. Never replace a good file with a broken one; never drop a published file.
-kept=0 rejected=0
+# 2. The new snapshot starts as a copy of the published one (a private index, so neither
+#    the checkout nor its index is touched) ...
+git_dir=$(git rev-parse --absolute-git-dir)
+index=$(mktemp -u)
+trap 'rm -f "$index"' EXIT
+if [ -n "$old" ]; then
+  GIT_INDEX_FILE="$index" git read-tree "$old"
+fi
+
+#    ... broken files are thrown out before they can replace anything ...
+rejected=0
 while IFS= read -r -d '' file; do
-  name=${file#"$dir"/}
   if ! valid "$file"; then
     rejected=$((rejected + 1))
     rm -f "$file"
-    echo "::warning::$name was empty or malformed and is not published"
+    echo "::warning::${file#"$dir"/} was empty or malformed and is not published"
   fi
 done < <(find "$dir" -type f -print0)
+
+#    ... and this run's files are laid over it. Whatever the folder does not have keeps
+#    its published entry as it is - content, mode, symlink, any file name.
+kept=0
 if [ -n "$old" ]; then
-  while IFS= read -r name; do
-    if [ ! -e "$dir/$name" ]; then
-      mkdir -p "$(dirname "$dir/$name")"
-      git show "$old:$name" > "$dir/$name"
+  while IFS= read -r -d '' name; do
+    if [ ! -e "$dir/$name" ] && [ ! -L "$dir/$name" ]; then
       kept=$((kept + 1))
       echo "kept   $name (not rebuilt in this run)"
     fi
-  done < <(git ls-tree -r --name-only "$old")
+  done < <(git -c core.quotePath=false ls-tree -r -z --name-only "$old")
 fi
-if [ -z "$(find "$dir" -type f -print -quit)" ]; then
+(cd "$dir" && GIT_INDEX_FILE="$index" git --git-dir="$git_dir" --work-tree=. add --ignore-removal -- .)
+count=$(GIT_INDEX_FILE="$index" git ls-files -z | tr -cd '\0' | wc -c | tr -d ' ')
+if [ "$count" -eq 0 ]; then
   echo "::error::nothing to publish"
   exit 1
 fi
 
-# 3. One snapshot commit, built without touching the checkout or its index.
-git_dir=$(git rev-parse --absolute-git-dir)
-index=$(mktemp -u)
-trap 'rm -f "$index"' EXIT
-(cd "$dir" && GIT_INDEX_FILE="$index" git --git-dir="$git_dir" --work-tree=. add -A .)
+# 3. One snapshot commit.
 tree=$(GIT_INDEX_FILE="$index" git write-tree)
 if [ -n "$old" ] && [ "$tree" = "$(git rev-parse "$old^{tree}")" ]; then
   echo "nothing changed - '$branch' is already up to date ($kept kept, $rejected rejected)"
@@ -94,5 +102,4 @@ if ! retry 4 git push --quiet --force "$remote" "$commit:refs/heads/$branch"; th
   echo "::error::push to '$branch' failed - the old files stay"
   exit 1
 fi
-count=$(GIT_INDEX_FILE="$index" git ls-files | wc -l | tr -d ' ')
 echo "published $count files to '$branch' ($kept kept from before, $rejected rejected)"

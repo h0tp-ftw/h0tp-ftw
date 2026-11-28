@@ -10,11 +10,9 @@ name: Generate profile assets
 on:
   schedule:
     - cron: "17 */12 * * *"   # twice a day
-  workflow_dispatch:
+  workflow_dispatch:       # Actions -> "Generate profile assets" -> Run workflow (any branch)
   push:
-    # The redesign branch publishes too, so the cards already exist when the
-    # README that shows them reaches main. Remove that entry after merging.
-    branches: [main, "claude/readme-revamp"]
+    branches: [main]
 
 permissions:
   contents: write
@@ -25,15 +23,32 @@ concurrency:
 
 jobs:
   generate:
+    # A manual run started from a tag is skipped; everything else runs.
+    if: github.ref_type != 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      # Plain git instead of actions/checkout: the only third-party code this job
+      # runs is the snake action below.
+      - name: Check out the repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          git init -q .
+          git remote add origin "https://x-access-token:${GH_TOKEN}@${GITHUB_SERVER_URL#https://}/${GITHUB_REPOSITORY}.git"
+          for attempt in 1 2 3; do
+            if git fetch -q --no-tags --depth 1 origin "refs/heads/${BRANCH}"; then break; fi
+            if [ "$attempt" = 3 ]; then echo "::error::could not fetch ${BRANCH}"; exit 1; fi
+            sleep $((attempt * 5))
+          done
+          git checkout -q -B "${BRANCH}" FETCH_HEAD
+          git log --oneline -1
 
       - name: Tests
         id: tests
         continue-on-error: true
-        run: python3 scripts/test_build.py
+        run: PYTHONDONTWRITEBYTECODE=1 python3 scripts/test_build.py
 
       # The snake action runs in a container as root: folders it creates itself
       # cannot be written to afterwards, so make every folder first.
@@ -76,7 +91,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: >
-          python3 scripts/build_profile.py --only cards --live
+          PYTHONDONTWRITEBYTECODE=1 python3 scripts/build_profile.py --only cards --live
           --dist dist --previous prev --snake-dir snk
           --summary "$GITHUB_STEP_SUMMARY"
 

@@ -14,7 +14,8 @@ git add -A && git commit
 ```
 
 - **Add a project:** add an entry to `"projects"` (`repo`, `description`, optional `language` and `title`; backticks in the description become code chips). One entry has `"flagship": true` and gets the two large tiles. The build rewrites the block between `<!-- projects:start -->` and `<!-- projects:end -->` in the README; the workflow draws the card on the next push.
-- **Buttons and daily drivers** work the same way (`"pills"`, `"drivers"`; their README blocks are generated too). Everything else in README.md is written by hand and left alone.
+- **Buttons and daily drivers** work the same way (`"pills"`, `"drivers"`; their README blocks are generated too). Everything else in README.md is written by hand and left alone. The three blocks live between `<!-- name:start -->` and `<!-- name:end -->` lines; if one of those lines goes missing the build and the tests stop and say so.
+- **Long texts** are handled, not pretty: names shrink a little and are then cut with "…", descriptions wrap to two lines (three on the flagship), terminal lines shrink the type down to 10px before being cut.
 - **Cache:** GitHub caches images hard. The build puts a `?v=<hash of the file>` on every image that lives on `main`, so a changed image gets a new address by itself.
 - **A character shows up as `?`:** the glyph table only carries ASCII plus `· — – ’ ‘ “ ” … é × •`. Add the character to `CHARS` in `scripts/extract_glyphs.py` and re-run it (needs `pip install fonttools brotli` and the three `@fontsource` npm packages; nothing else ever needs them). Emoji are dropped: they would look different on every system.
 
@@ -33,17 +34,31 @@ git add -A && git commit
 
 ## The workflow (`.github/workflows/snake.yml`)
 
-Runs twice a day, on every push to `main`, and by hand. In order: tests → fetch what is published → snake in snk's palettes → snake in Catppuccin colours → cards with live numbers → publish → verdict. Each step may fail alone:
+Runs twice a day, on every push to `main`, and by hand (Actions → "Generate profile assets" → Run workflow). In order: checkout → tests → fetch what is published → snake in snk's palettes → snake in Catppuccin colours → cards with live numbers → publish → verdict. Each step may fail alone:
 
-- GitHub's API does not answer (after 4 tries): the cards are drawn with the numbers published last time; the run's summary says which.
-- The snake action fails: the published snake stays. If only the Catppuccin variant fails, the card shows snk's own palette.
+- GitHub's API does not answer (after 4 tries): the cards are drawn with the numbers published last time, then with `data/stats.json`; the run's summary says which. A repository nobody has numbers for gets a card without counts (a dash on the flagship), never a made-up 0.
+- One project's card cannot be drawn: the others are still built, that one keeps its published card, and the run carries a warning.
+- The snake action fails, or writes an empty file: the published snake stays. If only the Catppuccin variant fails, the card shows snk's own palette.
 - A file comes out empty or malformed: it is not published; the old one stays.
 - The `output` branch cannot be read: nothing is pushed at all.
 
-The run ends red when something needs a look, but the README keeps showing the last good images either way. The job summary lists every number and where it came from.
+The run ends red when tests, all cards, publishing or both snake steps fail; smaller things are warnings. The README keeps showing the last good images either way. The job summary lists every number and where it came from.
+
+The only third-party code in the job is [Platane/snk](https://github.com/Platane/snk) at the moving tag `@v3`, as before the redesign (the checkout is plain git). It receives the job's token like any action. To pin it, replace `@v3` with the full commit SHA of a release you trust — that could not be looked up from where this was written.
+
+## Going live (once)
+
+The cards are served from the `output` branch, and only the *new* workflow puts them there. Two ways:
+
+1. **Simple:** merge to `main`. The push starts the new workflow; until it finishes (a minute or two, plus up to ~5 minutes of GitHub's image cache) the card and snake-card images show their alt text. Nothing gets stuck.
+2. **No gap:** push the branch without merging, then Actions → "Generate profile assets" → Run workflow → pick the branch. That run uses the branch's workflow and publishes the cards next to the two snakes the current README shows. When it is green, merge **right away**: until the merge, the *old* workflow on `main` still runs at 00:00 and 12:00 UTC and on every push to `main`, and it replaces the whole `output` branch with just its two snake files — the cards would be gone again until the first new run.
+
+If the very first run fails at the cards step, the cards stay missing until a run succeeds (there are no committed copies of them); the snake falls back to the one already published.
 
 ## Layout rules worth keeping
 
-- Tiles are 408px wide with their own transparent margin; two sit side by side in GitHub's README column and wrap to full width on a phone. Keep the two links of a row on one line with no space between them.
+- Tiles are 408px wide with their own transparent margin; two sit side by side when the README column is at least 816px (GitHub's profile page on a window of ~1250px or more), stack centred below that, and fill the width on a phone. Keep the two links of a row on one line with no space between them.
 - Give images a `width` but never a `height` (a fixed height squashes them on phones).
-- Animations are CSS or SMIL only, stepped, and the first frame is always the finished picture — some viewers show nothing else. `prefers-reduced-motion` switches them off.
+- Type in a tile is never smaller than 12px: a phone shows the tile at about 80%, which leaves ~9.5px. No words in the 816px snake image at all — it shrinks to 40% there; its caption is a line of real text in the README.
+- Small text in the Latte files goes through `doc.ink()`, which darkens a palette colour (same hue) until it reaches 4.5:1 on its background; Frappé's colours pass as they are. A test measures every run of text.
+- Animations are stepped CSS only (no SMIL: it repaints the whole image on every frame), and the first frame is always the finished picture — some viewers show nothing else. `prefers-reduced-motion` switches them off where the browser passes that setting into images.
