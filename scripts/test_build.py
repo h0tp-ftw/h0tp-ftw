@@ -168,6 +168,29 @@ class TextLayout(unittest.TestCase):
         self.assertEqual(len(lines), 2)
         self.assertTrue(lines[-1][-1][0].endswith("\u2026"))
 
+    def test_rich_lines_cut_line_is_never_left_empty(self):
+        # the line being cut may consist of one word that was already shortened to the full width
+        url = "https://github.com/h0tp-ftw/some-very-long-repository-name/blob/main/docs/README.md"
+        for text in (f"See {url} for the details and more", f"{url} {url} {url}", f"a \x60{url}\x60 b c d e f g h i j k l m n o p",
+                     "W" * 400 + " tail " * 40, ("x" * 30 + " ") * 40):
+            for width in (120, 352, 332):
+                for max_lines in (1, 2, 3):
+                    lines = cards.rich_lines(text, 14, width, max_lines)
+                    whole = cards.rich_lines(text, 14, width, None, balance=False)
+                    self.assertTrue(all(lines), "no empty line")
+                    self.assertEqual(len(lines), min(max_lines, len(whole)), (text[:30], width, max_lines))
+                    if len(whole) > max_lines:
+                        self.assertTrue(lines[-1][-1][0].endswith("\u2026"), "the cut is marked")
+                    self.assertFalse(lines[-1][-1][0].endswith("\u2026\u2026"))
+                    space = core.measure(" ", "inter-400", 14)
+                    for line in lines:
+                        used = sum(core.measure(w, "mono-400", 14 * 0.92) + 8 if code else core.measure(w, "inter-400", 14)
+                                   for w, code in line) + space * (len(line) - 1)
+                        self.assertLessEqual(used, width + 1e-6)
+        lines = cards.rich_lines(f"See {url} for the details and more", 14, 352, 2)
+        self.assertEqual(lines[0], [("See", False)])
+        self.assertTrue(lines[1][0][0].startswith("https://github.com/h0tp-ftw/"))
+
 
 # ------------------------------------------------------------------ images
 
@@ -874,9 +897,30 @@ class Readme(unittest.TestCase):
             self.assertRegex(proj["repo"], r"^[\w.-]+/[\w.-]+$")
             self.assertTrue(proj["description"])
         self.assertEqual(bp.slug("My Repo!"), "my-repo")
-        committed = stats.read_known(os.path.join(ROOT, "data", "stats.json"))
-        self.assertEqual(set(p["repo"] for p in CFG["projects"]) - set(committed), set(),
-                         "data/stats.json should know every project (python3 scripts/build_profile.py --live --save-numbers)")
+
+    def test_committed_numbers_are_wellformed(self):
+        # data/stats.json is only a last resort and may lag behind profile.json: a project it
+        # does not know yet simply shows no counts until a live run. But what it does say must be usable.
+        path = os.path.join(ROOT, "data", "stats.json")
+        if not os.path.exists(path):
+            return
+        with open(path, encoding="utf-8") as f:
+            doc = json.load(f)
+        self.assertIsInstance(doc.get("repos"), dict)
+        self.assertEqual(set(stats.read_known(path)), set(doc["repos"]), "every entry needs integer stars (and forks)")
+        for repo in doc["repos"]:
+            self.assertRegex(repo, r"^[\w.-]+/[\w.-]+$")
+
+    def test_a_new_project_needs_nothing_but_its_config_entry(self):
+        cfg = json.loads(json.dumps(CFG))
+        cfg["projects"].append({"repo": "h0tp-ftw/brand-new", "slug": "brand-new", "description": "Just added", "language": "Go"})
+        numbers = stats.gather([p["repo"] for p in cfg["projects"]], live=False,
+                               committed=stats.read_known(os.path.join(ROOT, "data", "stats.json")), log=lambda *_: None)
+        self.assertEqual(numbers["h0tp-ftw/brand-new"]["source"], "none")
+        files, failed = bp.card_assets(cfg, numbers)
+        self.assertEqual(failed, [])
+        self.assertNotIn(tiles.ICON_STAR, files["card-brand-new-frappe.svg"])
+        self.assertIn('href="https://github.com/h0tp-ftw/brand-new"', bp.projects_block(cfg))
 
 
 # ------------------------------------------------------------------ publishing

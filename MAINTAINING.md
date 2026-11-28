@@ -13,9 +13,9 @@ python3 scripts/test_build.py        # offline checks, a few seconds
 git add -A && git commit
 ```
 
-- **Add a project:** add an entry to `"projects"` (`repo`, `description`, optional `language` and `title`; backticks in the description become code chips). One entry has `"flagship": true` and gets the two large tiles. The build rewrites the block between `<!-- projects:start -->` and `<!-- projects:end -->` in the README; the workflow draws the card on the next push.
+- **Add a project:** add an entry to `"projects"` (`repo`, `description`, optional `language` and `title`; backticks in the description become code chips). One entry has `"flagship": true` and gets the two large tiles. The build rewrites the block between `<!-- projects:start -->` and `<!-- projects:end -->` in the README; the workflow draws the card, with its numbers, on the next push. Nothing else is needed — `data/stats.json` does not have to know the project (until a live run has seen it, its card just shows no counts).
 - **Buttons and daily drivers** work the same way (`"pills"`, `"drivers"`; their README blocks are generated too). Everything else in README.md is written by hand and left alone. The three blocks live between `<!-- name:start -->` and `<!-- name:end -->` lines; if one of those lines goes missing the build and the tests stop and say so.
-- **Long texts** are handled, not pretty: names shrink a little and are then cut with "…", descriptions wrap to two lines (three on the flagship), terminal lines shrink the type down to 10px before being cut.
+- **Long texts** are handled, not pretty: names shrink a little and are then cut with "…"; descriptions wrap to two lines (three on the flagship) and are cut after that; a terminal line longer than 51 characters makes the whole terminal's type smaller (12px down to 10px at 61 characters) and is cut beyond that.
 - **Cache:** GitHub caches images hard. The build puts a `?v=<hash of the file>` on every image that lives on `main`, so a changed image gets a new address by itself.
 - **A character shows up as `?`:** the glyph table only carries ASCII plus `· — – ’ ‘ “ ” … é × •`. Add the character to `CHARS` in `scripts/extract_glyphs.py` and re-run it (needs `pip install fonttools brotli` and the three `@fontsource` npm packages; nothing else ever needs them). Emoji are dropped: they would look different on every system.
 
@@ -26,7 +26,7 @@ git add -A && git commit
 | `profile.json` | all texts, links, projects |
 | `assets/*.svg` | images that never change by themselves (hero, terminal, buttons, labels, daily drivers, footer) — committed |
 | `output` branch | images with live data: project cards, the snake on its card, `stats.json` — published by the workflow, never edited by hand |
-| `data/stats.json` | last known stars/forks, used when neither GitHub's API nor the `output` branch can be read (`python3 scripts/build_profile.py --live --save-numbers` refreshes it) |
+| `data/stats.json` | last known stars/forks: the last resort when neither GitHub's API nor the `output` branch can be read, and what a local build without `--live` shows. Optional and allowed to lag (`python3 scripts/build_profile.py --live --save-numbers` refreshes it) |
 | `scripts/build_profile.py` | the one entry point; `scripts/art/` holds the drawing code (`tiles.py` static tiles, `cards.py` live tiles, `sprites.py` pixel art, `stats.py` numbers, `core.py` text and colours) |
 | `scripts/glyphs.json` | letter outlines of Outfit, Inter and JetBrains Mono (see `scripts/licenses/`) |
 | `scripts/publish_output.sh` | pushes `dist/` to the `output` branch without ever dropping or emptying a file |
@@ -59,6 +59,6 @@ If the very first run fails at the cards step, the cards stay missing until a ru
 
 - Tiles are 408px wide with their own transparent margin; two sit side by side when the README column is at least 816px (GitHub's profile page on a window of ~1250px or more), stack centred below that, and fill the width on a phone. Keep the two links of a row on one line with no space between them.
 - Give images a `width` but never a `height` (a fixed height squashes them on phones).
-- Type in a tile is never smaller than 12px: a phone shows the tile at about 80%, which leaves ~9.5px. No words in the 816px snake image at all — it shrinks to 40% there; its caption is a line of real text in the README.
+- With the texts as they are now, nothing in a tile is set smaller than 12px (a test checks it): a phone shows the tile at about 80%, which leaves ~9.5px. The one way to get below that is a terminal line of more than 51 characters (see above) — keep them short. No words in the 816px snake image at all: it shrinks to 40% on a phone; its caption is a line of real text in the README.
 - Small text in the Latte files goes through `doc.ink()`, which darkens a palette colour (same hue) until it reaches 4.5:1 on its background; Frappé's colours pass as they are. A test measures every run of text.
 - Animations are stepped CSS only (no SMIL: it repaints the whole image on every frame), and the first frame is always the finished picture — some viewers show nothing else. `prefers-reduced-motion` switches them off where the browser passes that setting into images.

@@ -100,9 +100,15 @@ def _rich_lines(text, size, width, max_lines, font, code_font):
         ell = "\u2026"
         while last:
             word, code = last[-1]
-            total = sum(w_of(a, b) for a, b in last[:-1]) + space * (len(last) - 1)
-            if total + w_of(word.rstrip(",.;:") + ell, code) <= width:
-                last[-1] = (word.rstrip(",.;:") + ell, code)
+            room = width - (sum(w_of(a, b) for a, b in last[:-1]) + space * (len(last) - 1))
+            marked = word if word.endswith(ell) else word.rstrip(",.;:") + ell
+            if w_of(marked, code) > room and len(last) == 1:
+                base = marked[:-1]                  # the only word on the line: cut it, never drop the line
+                while base and w_of(base + ell, code) > room:
+                    base = base[:-1]
+                marked = base + ell
+            if w_of(marked, code) <= room:
+                last[-1] = (marked, code)
                 break
             last.pop()
     return lines
