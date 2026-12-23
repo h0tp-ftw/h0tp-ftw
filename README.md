@@ -1,40 +1,37 @@
 <div align="center">
 
-# Hi, I'm `h0tp` 👋
+<a href="https://h0tp-ftw.github.io"><picture><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/h0tp-ftw/h0tp-ftw/main/assets/hero-latte.svg?v=8f6f9259"><img alt="Hi, I'm h0tp — building autonomous agent systems, dev tools, and learning utilities like Ankimon." src="https://raw.githubusercontent.com/h0tp-ftw/h0tp-ftw/main/assets/hero-frappe.svg?v=5a6c271e" width="408"></picture></a><a href="https://github.com/h0tp-ftw/h0tp-ftw/blob/main/secret.md" title="hmm?"><picture><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/h0tp-ftw/h0tp-ftw/main/assets/terminal-latte.svg?v=ebcba0e3"><img alt="h0tp@portfolio — FOSS developer and AI enthusiast. Skills: Bioinformatics, Game Dev, RL &amp; AI, Cybersecurity. Status: just another unpaid FOSS developer." src="https://raw.githubusercontent.com/h0tp-ftw/h0tp-ftw/main/assets/terminal-frappe.svg?v=3d7dfbfd" width="408"></picture></a>
 
-[![Portfolio](https://img.shields.io/badge/Portfolio-h0tp--ftw.github.io-ca9ee6?style=for-the-badge&logo=githubpages&logoColor=white&labelColor=303446)](https://h0tp-ftw.github.io)
-[![Discord](https://img.shields.io/badge/Discord-Say_hi-8caaee?style=for-the-badge&logo=discord&logoColor=white&labelColor=303446)](https://discordapp.com/users/445586026451173377)
+<!-- pills:start (generated from profile.json) -->
+<a href="https://h0tp-ftw.github.io"><picture><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/h0tp-ftw/h0tp-ftw/main/assets/pill-portfolio-latte.svg?v=e4917581"><img alt="Portfolio: h0tp-ftw.github.io" src="https://raw.githubusercontent.com/h0tp-ftw/h0tp-ftw/main/assets/pill-portfolio-frappe.svg?v=6c91b6fb" width="299"></picture></a><a href="https://discordapp.com/users/445586026451173377"><picture><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/h0tp-ftw/h0tp-ftw/main/assets/pill-discord-latte.svg?v=1e6bb8db"><img alt="Discord: say hi" src="https://raw.githubusercontent.com/h0tp-ftw/h0tp-ftw/main/assets/pill-discord-frappe.svg?v=a966991c" width="197"></picture></a>
+<!-- pills:end -->
 
-<a href="https://github.com/h0tp-ftw/h0tp-ftw/blob/main/secret.md" title="hmm?">
-<picture>
-  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/h0tp-ftw/h0tp-ftw/main/assets/terminal-latte.svg?v=7">
-  <img alt="h0tp@portfolio — FOSS developer and AI enthusiast" src="https://raw.githubusercontent.com/h0tp-ftw/h0tp-ftw/main/assets/terminal-frappe.svg?v=7" width="720">
-</picture>
-</a>
+<a href="https://github.com/h0tp-ftw?tab=repositories"><picture><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/h0tp-ftw/h0tp-ftw/main/assets/label-projects-latte.svg?v=09df3249"><img alt="01 / ~/projects" src="https://raw.githubusercontent.com/h0tp-ftw/h0tp-ftw/main/assets/label-projects-frappe.svg?v=2e54882e" width="408"></picture></a>
 
-</div>
+<!-- projects:start (generated from profile.json — run python3 scripts/build_profile.py) -->
+<a href="https://github.com/h0tp-ftw/ankimon"><picture><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/h0tp-ftw/h0tp-ftw/output/card-ankimon-latte.svg"><img alt="Ankimon — Gamify your Anki reviews, Pokémon-style — catch, train &amp; battle as you learn (Python)" src="https://raw.githubusercontent.com/h0tp-ftw/h0tp-ftw/output/card-ankimon-frappe.svg" width="408"></picture></a><a href="https://github.com/h0tp-ftw/ankimon"><picture><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/h0tp-ftw/h0tp-ftw/output/card-ankimon-stats-latte.svg"><img alt="Ankimon: stars and forks — open on GitHub" src="https://raw.githubusercontent.com/h0tp-ftw/h0tp-ftw/output/card-ankimon-stats-frappe.svg" width="408"></picture></a>
+<br>
+<a href="https://github.com/h0tp-ftw/anki-vscode"><picture><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/h0tp-ftw/h0tp-ftw/output/card-anki-vscode-latte.svg"><img alt="anki-vscode — One-script setup to build &amp; debug Anki add-ons right inside VS Code (TypeScript)" src="https://raw.githubusercontent.com/h0tp-ftw/h0tp-ftw/output/card-anki-vscode-frappe.svg" width="408"></picture></a><a href="https://github.com/h0tp-ftw/shucky"><picture><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/h0tp-ftw/h0tp-ftw/output/card-shucky-latte.svg"><img alt="shucky — Zero-dep SKILL.md safety scanner + skill-finder, runnable via npx (JavaScript)" src="https://raw.githubusercontent.com/h0tp-ftw/h0tp-ftw/output/card-shucky-frappe.svg" width="408"></picture></a>
+<br>
+<a href="https://github.com/h0tp-ftw/acoustic-engine"><picture><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/h0tp-ftw/h0tp-ftw/output/card-acoustic-engine-latte.svg"><img alt="acoustic-engine — Recognize machine &amp; alarm beep patterns with high accuracy (Python)" src="https://raw.githubusercontent.com/h0tp-ftw/h0tp-ftw/output/card-acoustic-engine-frappe.svg" width="408"></picture></a><a href="https://github.com/h0tp-ftw/api-key-cycler"><picture><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/h0tp-ftw/h0tp-ftw/output/card-api-key-cycler-latte.svg"><img alt="api-key-cycler — Cycle through API keys &amp; env-var sets in your .env on demand (PowerShell)" src="https://raw.githubusercontent.com/h0tp-ftw/h0tp-ftw/output/card-api-key-cycler-frappe.svg" width="408"></picture></a>
+<!-- projects:end -->
 
-## 🚀 Featured Projects
+<a href="https://h0tp-ftw.github.io/#my-setup"><picture><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/h0tp-ftw/h0tp-ftw/main/assets/label-drivers-latte.svg?v=bf33f00e"><img alt="02 / ~/daily-drivers" src="https://raw.githubusercontent.com/h0tp-ftw/h0tp-ftw/main/assets/label-drivers-frappe.svg?v=c7b4982b" width="408"></picture></a>
 
-| Project | What it does | Stack |
-| --- | --- | --- |
-| **[ankimon](https://github.com/h0tp-ftw/ankimon)** ⭐66 | Gamify your Anki reviews, Pokémon-style — catch, train & battle as you learn | `Python` |
-| **[anki-vscode](https://github.com/h0tp-ftw/anki-vscode)** ⭐13 | One-script setup to build & debug Anki add-ons right inside VS Code | `TypeScript` |
-| **[shucky](https://github.com/h0tp-ftw/shucky)** | Zero-dep `SKILL.md` safety scanner + skill-finder, runnable via `npx` | `JavaScript` |
-| **[acoustic-engine](https://github.com/h0tp-ftw/acoustic-engine)** | Recognize machine & alarm beep patterns with high accuracy | `Python` |
-| **[api-key-cycler](https://github.com/h0tp-ftw/api-key-cycler)** | Cycle through API keys & env-var sets in your `.env` on demand | `PowerShell` |
+<!-- drivers:start (generated from profile.json) -->
+<a href="https://h0tp-ftw.github.io/#my-setup"><picture><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/h0tp-ftw/h0tp-ftw/main/assets/drivers-1-latte.svg?v=61677b55"><img alt="Bluefin Linux (os) · Antigravity (ide)" src="https://raw.githubusercontent.com/h0tp-ftw/h0tp-ftw/main/assets/drivers-1-frappe.svg?v=6fd05ac1" width="408"></picture></a><a href="https://h0tp-ftw.github.io/#my-setup"><picture><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/h0tp-ftw/h0tp-ftw/main/assets/drivers-2-latte.svg?v=d27ae3de"><img alt="Gemini CLI (cli) · Jules (agent)" src="https://raw.githubusercontent.com/h0tp-ftw/h0tp-ftw/main/assets/drivers-2-frappe.svg?v=d9d3c478" width="408"></picture></a>
+<!-- drivers:end -->
 
-**Daily drivers:** Bluefin Linux · Antigravity · Gemini CLI · Jules &nbsp;—&nbsp; the full collection lives on my **[portfolio site →](https://h0tp-ftw.github.io)**
+<sub>the full collection lives on my <a href="https://h0tp-ftw.github.io/#my-setup">portfolio site →</a></sub>
 
----
-
-<div align="center">
+<a href="https://github.com/h0tp-ftw"><picture><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/h0tp-ftw/h0tp-ftw/main/assets/label-contributions-latte.svg?v=053c4325"><img alt="03 / ~/contributions" src="https://raw.githubusercontent.com/h0tp-ftw/h0tp-ftw/main/assets/label-contributions-frappe.svg?v=8ecea69d" width="408"></picture></a>
 
 <sub>🐍 watch the snake eat my commits</sub>
 
-<picture>
-  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/h0tp-ftw/h0tp-ftw/output/snake.svg">
-  <img alt="My GitHub contribution-graph snake" src="https://raw.githubusercontent.com/h0tp-ftw/h0tp-ftw/output/snake-dark.svg">
-</picture>
+<a href="https://github.com/h0tp-ftw"><picture><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/h0tp-ftw/h0tp-ftw/output/snake-latte.svg"><img alt="My contribution graph, being eaten by a snake" src="https://raw.githubusercontent.com/h0tp-ftw/h0tp-ftw/output/snake-frappe.svg" width="816"></picture></a>
+
+<a href="https://h0tp-ftw.github.io"><picture><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/h0tp-ftw/h0tp-ftw/main/assets/footer-latte.svg?v=176b2157"><img alt="h0tp@portfolio:~$ exit" src="https://raw.githubusercontent.com/h0tp-ftw/h0tp-ftw/main/assets/footer-frappe.svg?v=7937ce29" width="408"></picture></a>
+
+<sub>psst — there's a cat that chases your cursor on the <a href="https://h0tp-ftw.github.io">main site</a> 🐱<br>Clawd by <a href="https://petdex.dev/pets/clawd-4">@fecet · petdex.dev</a></sub>
 
 </div>

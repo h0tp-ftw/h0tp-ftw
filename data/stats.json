@@ -1,0 +1,30 @@
+{
+  "updated": "2026-11-28T00:00:00Z",
+  "repos": {
+    "h0tp-ftw/acoustic-engine": {
+      "forks": 0,
+      "language": "Python",
+      "stars": 1
+    },
+    "h0tp-ftw/anki-vscode": {
+      "forks": 0,
+      "language": "TypeScript",
+      "stars": 13
+    },
+    "h0tp-ftw/ankimon": {
+      "forks": 29,
+      "language": "Python",
+      "stars": 83
+    },
+    "h0tp-ftw/api-key-cycler": {
+      "forks": 0,
+      "language": "PowerShell",
+      "stars": 0
+    },
+    "h0tp-ftw/shucky": {
+      "forks": 0,
+      "language": "JavaScript",
+      "stars": 0
+    }
+  }
+}
